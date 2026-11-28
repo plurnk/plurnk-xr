@@ -1,0 +1,30 @@
+@layer style {
+    :root {
+        --otm-font-family: var(--otm-font-family-monospace);
+        --otm-primary: light-dark(#148800, #4eb31b);
+        --otm-primary-hover: light-dark(#106d00, #72cc46);
+        --otm-primary-underline: light-dark(rgb(20 136 0 / 50%), rgb(78 179 27 / 50%));
+        --otm-primary-background: #148800;
+        --otm-primary-hover-background: #106d00;
+        --otm-primary-focus: rgb(20 136 0 / 50%);
+        --otm-primary-inverse: #fff;
+        --xr-warning-border: light-dark(#9a3412, #f59e0b);
+        --xr-warning-surface: color-mix(in srgb, var(--xr-warning-border) 12%, var(--otm-card-background-color));
+    }
+
+    #xr-posture-badges {
+        padding: 0.25rem 0.65rem;
+        border: 1px solid var(--otm-muted-border-color);
+        border-radius: 999px;
+        font-size: 0.75rem;
+        white-space: nowrap;
+    }
+
+    #xr-insecure-notice {
+        padding: 0.75rem 1rem;
+        border-inline-start: 3px solid var(--xr-warning-border);
+        border-radius: 0.25rem;
+        background-color: var(--xr-warning-surface);
+        font-size: 0.85rem;
+    }
+}
