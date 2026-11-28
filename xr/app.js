@@ -1,8 +1,10 @@
-import { $, $$, on, the } from "on_the_money";
+import { $, on, the } from "on_the_money";
 import { createSpatialAudioEngine } from "./engine/audio.js";
-import { probeXrPosture } from "./engine/posture.js";
+import { probeXrCapabilities } from "./engine/posture.js";
 import { createPeripheralTopology } from "./engine/topology.js";
 import { createWatchState } from "./engine/watch-store.js";
+import { createXrControllerInput } from "./engine/xr-input.js";
+import { createXrConstellationRenderer } from "./engine/xr-renderer.js";
 import { connectWatchPlane } from "./watch-client.js";
 
 /** @typedef {import("./engine/posture.js").XrSystemLike} XrSystemLike */
@@ -45,8 +47,9 @@ function writeStoredLayout(layout) {
 }
 
 /**
- * {§xr-launch-shell} {§xr-spatial-audio} Boot the OTM 2D launch/monitor shell, connect the `GET /notifications`
- * Watch Plane stream when enabled, and bind `xr/engine/topology.js` + `xr/engine/audio.js` without leaking OTM into `xr/engine/`.
+ * {§xr-launch-shell} {§xr-spatial-audio} {§xr-constellation-renderer} {§xr-controller-input}
+ * Boot the minimalist OTM 2D airlock, stream the `GET /notifications` Watch Plane when enabled,
+ * and bind `topology.js`, `audio.js`, `xr-input.js`, and `xr-renderer.js` without leaking OTM into `xr/engine/`.
  * @param {{
  *   readonly isSecureContext: boolean,
  *   readonly xr?: XrSystemLike | null,
@@ -54,6 +57,11 @@ function writeStoredLayout(layout) {
  *   readonly connectWatch?: boolean,
  *   readonly calloutMs?: number,
  *   readonly createAudioContext?: () => AudioContextLike | null,
+ *   readonly createGlContext?: () => WebGL2RenderingContext | null,
+ *   readonly createXrLayer?: (
+ *     session: import("./engine/xr-renderer.js").XrRenderSessionLike,
+ *     gl: WebGL2RenderingContext,
+ *   ) => import("./engine/xr-renderer.js").XrWebGlLayerLike,
  *   readonly onEnterXr?: (mode: "immersive-ar" | "immersive-vr") => void,
  *   readonly onWorldFrame?: (
  *     frame: import("./engine/topology.js").PeripheralWorldFrame,
@@ -64,18 +72,11 @@ function writeStoredLayout(layout) {
 export async function bootLaunchShell(env) {
     const htmlRoot = $("html");
     const serverInitialVisibility = normalizeVisibility(the("visibility"));
-    const serverInitialGain = the("gain") ?? "35";
+    const initialGain = parseGainPercent(the("gain") ?? "35");
     await the.boot({
         namespace: "plurnk-xr",
-        persistKeys: ["audio-muted", "gain", "visibility"],
+        persistKeys: ["audio-muted", "visibility"],
     });
-
-    const gainInput = /** @type {HTMLInputElement | null} */ ($("#xr-gain"));
-    const resolvedGainText = the("gain") ?? serverInitialGain;
-    if (gainInput) {
-        gainInput.value = resolvedGainText;
-    }
-    the("gain", resolvedGainText);
 
     if (the("audio-muted") === null) {
         the("audio-muted", "false");
@@ -84,18 +85,12 @@ export async function bootLaunchShell(env) {
 
     const audio = createSpatialAudioEngine({
         ...(env.createAudioContext ? { createAudioContext: env.createAudioContext } : {}),
-        initialGain: parseGainPercent(resolvedGainText),
+        initialGain,
         initialMuted,
     });
 
     const resolvedVisibility = normalizeVisibility(the("visibility") ?? serverInitialVisibility);
-    const syncVisibilityButtons = (/** @type {VisibilityMode} */ mode) => {
-        the("visibility", mode);
-        for (const btn of $$("[data-visibility-option]")) {
-            btn.setAttribute("aria-pressed", String(btn.getAttribute("data-visibility-option") === mode));
-        }
-    };
-    syncVisibilityButtons(resolvedVisibility);
+    the("visibility", resolvedVisibility);
 
     const rawCalloutAttr = Number(htmlRoot?.getAttribute("data-callout-ms") ?? "");
     const calloutMs = env.calloutMs ?? (Number.isFinite(rawCalloutAttr) && rawCalloutAttr >= 1000 ? rawCalloutAttr : 8000);
@@ -110,71 +105,60 @@ export async function bootLaunchShell(env) {
 
     let latestWatchState = createWatchState();
 
+    const controllerInput = createXrControllerInput({
+        topology,
+        audio,
+        onVisibilityChange: (nextMode) => {
+            the("visibility", nextMode);
+        },
+        onMuteChange: (muted) => {
+            the("audio-muted", muted ? "true" : "false");
+        },
+        onLayoutCommit: () => {
+            writeStoredLayout(topology.exportLayout());
+        },
+    });
+
+    const renderer = createXrConstellationRenderer({
+        xr: env.xr ?? null,
+        audio,
+        controllerInput,
+        getWorldFrame: (nowMs) => topology.project(latestWatchState, nowMs),
+        ...(env.createGlContext ? { createGlContext: env.createGlContext } : {}),
+        ...(env.createXrLayer ? { createXrLayer: env.createXrLayer } : {}),
+        onSessionModeChange: (activeMode) => {
+            the("xr-session", activeMode ? "active" : "idle");
+        },
+    });
+
     /**
      * @param {readonly import("./engine/watch-store.js").SalienceCue[]} [cues]
      */
-    const syncWorldAndMonitor = (cues = []) => {
+    const syncWorld = (cues = []) => {
         const nowMs = Date.now();
         if (cues.length > 0) {
             topology.ingestCues(cues, nowMs);
+            renderer.notifyCues(cues);
         }
         const frame = topology.project(latestWatchState, nowMs);
         audio.syncFrame(frame, cues, nowMs);
-        the({
-            "workspace-count": frame.counts.workspaces,
-            "active-count": frame.counts.activeSessions,
-            "gate-count": frame.counts.openGates,
-            "gate-state": frame.counts.openGates > 0 ? "pending" : "clear",
-        });
-        if ($("#xr-gate-list") && $("#xr-gate-item")) {
-            const openGates = [...latestWatchState.gates.values()];
-            $.reconcile("#xr-gate-list", "#xr-gate-item", openGates, {
-                key: (gate) => gate.key,
-                fill: (el, gate) => {
-                    the(el, {
-                        "gate-address": gate.address,
-                        "gate-summary": gate.summary,
-                    });
-                },
-            });
-        }
         env.onWorldFrame?.(frame, cues);
         return frame;
     };
 
-    syncWorldAndMonitor();
+    syncWorld();
 
-    /** @type {Array<() => void>} */
-    const cleanups = [
-        on("main", "input", "#xr-gain", (_event, target) => {
-            const input = /** @type {HTMLInputElement} */ (target);
-            the("gain", input.value);
-            audio.setGain(parseGainPercent(input.value));
+    const vrButton = /** @type {HTMLButtonElement | null} */ ($('[data-xr-mode="immersive-vr"]'));
+    const arButton = /** @type {HTMLButtonElement | null} */ ($('[data-xr-mode="immersive-ar"]'));
+
+    const offClick = on("main", "click", '[data-action="enter-xr"]', (_event, button) => {
+        const mode = button.getAttribute("data-xr-mode");
+        if (mode === "immersive-vr" || mode === "immersive-ar") {
             void audio.unlock();
-        }),
-        on("main", "click", '[data-action="toggle-audio"]', (_event, button) => {
-            const nextEnabled = button.getAttribute("aria-pressed") !== "true";
-            button.setAttribute("aria-pressed", String(nextEnabled));
-            the("audio-muted", nextEnabled ? "false" : "true");
-            audio.setMuted(!nextEnabled);
-            if (nextEnabled) {
-                void audio.unlock();
-            }
-        }),
-        on("main", "click", '[data-action="set-visibility"]', (_event, button) => {
-            const nextMode = normalizeVisibility(button.getAttribute("data-visibility-option"));
-            topology.setVisibilityMode(nextMode);
-            syncVisibilityButtons(nextMode);
-            syncWorldAndMonitor();
-        }),
-        on("main", "click", '[data-action="enter-xr"]', (_event, button) => {
-            const mode = button.getAttribute("data-xr-entry");
-            if (mode === "immersive-ar" || mode === "immersive-vr") {
-                void audio.unlock();
-                env.onEnterXr?.(mode);
-            }
-        }),
-    ];
+            env.onEnterXr?.(mode);
+            void renderer.enterSession(mode);
+        }
+    });
 
     const notificationsUrl = env.notificationsUrl
         ?? htmlRoot?.getAttribute("data-notifications-url")
@@ -188,34 +172,40 @@ export async function bootLaunchShell(env) {
             },
             onUpdate: (outcome) => {
                 latestWatchState = outcome.state;
-                syncWorldAndMonitor(outcome.cues);
+                syncWorld(outcome.cues);
             },
         });
 
-    const posture = await probeXrPosture(env);
-    the("xr-posture", posture);
+    const capabilities = await probeXrCapabilities(env);
+    the("xr-posture", capabilities.posture);
+    if (vrButton) vrButton.disabled = !capabilities.vrSupported;
+    if (arButton) arButton.disabled = !capabilities.arSupported;
 
     return {
-        posture,
+        posture: capabilities.posture,
+        capabilities,
         topology,
         audio,
+        controllerInput,
+        renderer,
         saveLayout() {
             writeStoredLayout(topology.exportLayout());
         },
         /** @param {import("./engine/watch-store.js").WatchReduceOutcome} outcome */
         applyEnvelope(outcome) {
             latestWatchState = outcome.state;
-            return syncWorldAndMonitor(outcome.cues);
+            return syncWorld(outcome.cues);
         },
         dispose() {
             watch?.dispose();
+            void renderer.dispose();
             void audio.dispose();
-            for (const off of cleanups) off();
+            offClick();
         },
     };
 }
 
-if (typeof window !== "undefined" && $("#xr-launch-card") !== null) {
+if (typeof window !== "undefined" && $("#xr-airlock") !== null) {
     const nav = /** @type {Navigator & { xr?: XrSystemLike }} */ (window.navigator);
     void bootLaunchShell({
         isSecureContext: window.isSecureContext,

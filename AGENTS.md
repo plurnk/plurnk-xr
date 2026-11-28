@@ -3,7 +3,7 @@
 An independently packaged optional Plurnk daemon module (`@plurnk/plurnk-xr`)
 mounted at `/xr`. Read [`ARCHITECTURE.md`](ARCHITECTURE.md) first, [`SPEC.md`](SPEC.md)
 before changing contract behavior, and `on_the_money`'s installed `README.md`
-before editing the 2D shell in `xr/`.
+before editing the 2D airlock in `xr/`.
 
 ## Boundaries
 
@@ -14,23 +14,25 @@ before editing the 2D shell in `xr/`.
 - **Zero third-party runtime dependencies:** Keep `@plurnk/plurnk-meta` as the
   sole runtime `dependencies` entry so `@plurnk/plurnk-xr` stays featherweight
   for default inclusion in `@plurnk/plurnk-service` `optionalDependencies`.
-  Keep WebXR, WebGL, shader, and spatial audio code isolated inside
-  `@plurnk/plurnk-xr`, and bundle the frontend at build time via `otm-build`
-  (`esbuild` in `devDependencies`).
-- **OTM 2D shell vs. pure-JS spatial engine firewall:** `xr/` (`index.html`,
+  Keep WebXR, WebGL2, SDF shaders, controller input, and spatial audio isolated
+  inside `@plurnk/plurnk-xr` with zero external 3D libraries (`three`, etc.),
+  and bundle the frontend at build time via `otm-build` (`esbuild` in
+  `devDependencies`).
+- **OTM 2D airlock vs. pure-JS spatial engine firewall:** `xr/` (`index.html`,
   5-S `@layer schema, scheme, structure, style, state;` CSS, `app.js`,
-  `auth.js`, `watch-client.js`) uses `on_the_money` (`the`, `on`, `$.reconcile`,
-  `on_the_money/live` `sse()`) for the 2D launch/monitor shell and Watch SSE
-  transport. `xr/engine/` holds pure DOM-free, OTM-free JavaScript (`palette.js`,
-  `watch-store.js`, `topology.js`, `posture.js`, `OffscreenCanvas`, Web Audio
-  API, WebGL2, WebXR); never route structured session graphs or 72–120 Hz
-  render/audio loops through DOM attributes or `MutationObserver`.
+  `auth.js`, `watch-client.js`) uses `on_the_money` (`the`, `on`,
+  `on_the_money/live` `sse()`) strictly for the minimalist 2D airlock (3D-glasses
+  Plurnk mascot + `[Enter VR]` `[Enter AR]`) and Watch SSE transport.
+  `xr/engine/` holds pure DOM-free, OTM-free JavaScript (`palette.js`,
+  `watch-store.js`, `topology.js`, `posture.js`, `audio.js`,
+  `constellation-math.js`, `xr-input.js`, `xr-renderer.js`); never route
+  structured session graphs or 72–120 Hz render/audio loops through DOM
+  attributes or `MutationObserver`.
 - **Non-mutating periphery:** Never open URLs, submit prompts, or mutate consent
-  gates from XR. Callouts surface canonical `<workspace>#<session>` addresses for
-  action in 2D foreground windows. Spatial layout and local audio/visibility
-  controls (`on | passive | off`, mute/gain) remain purely local observer state
-  (whether driven from the 2D shell or physical `tracked-pointer` controllers
-  evaluated in `#5`).
+  gates from XR. Spatial layout and local audio/visibility controls
+  (`on | passive | off`, mute/gain) remain purely local observer state driven by
+  physical `tracked-pointer` controllers (`!source.hand`, gated on
+  `xrSession.visibilityState === "visible"`).
 - **Configuration authority:** Behavioral choices belong in `.env.defaults`
   (`PLURNK_XR_*`), read through `@plurnk/plurnk-meta` `Knob` with no local
   fallback defaults and invalid values isolated into `module.contained`.

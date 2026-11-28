@@ -26,8 +26,8 @@ lifecycle.
 
 | Knob | Owner | Contract |
 | :--- | :--- | :--- |
-| `PLURNK_XR_APP_NAME` | `.env.defaults` | Trimmed non-empty string (`1`–`100` characters, no Unicode control characters) stamped on `<title>`, `<h1 data-app-title>`, and `<html data-app-name>`. |
-| `PLURNK_XR_INITIAL_GAIN` | `.env.defaults` | Integer percentage `0`–`100` read through `@plurnk/plurnk-meta` `Knob.integer` with no inline fallback, stamped on `<body data-gain>`, `<span data-text="gain">`, and `#xr-gain`. |
+| `PLURNK_XR_APP_NAME` | `.env.defaults` | Trimmed non-empty string (`1`–`100` characters, no Unicode control characters) stamped on `<title>` and `<html data-app-name>`. |
+| `PLURNK_XR_INITIAL_GAIN` | `.env.defaults` | Integer percentage `0`–`100` read through `@plurnk/plurnk-meta` `Knob.integer` with no inline fallback, stamped on `<body data-gain>` to initialize Web Audio master gain (`0.0`–`1.0`). |
 | `PLURNK_XR_INITIAL_VISIBILITY` | `.env.defaults` | Case-insensitive enum `on \| passive \| off` read through `Knob.text`, stamped on `<body data-visibility>` and selecting the initial constellation visibility posture when no persisted preference exists. |
 | `PLURNK_XR_CALLOUT_MS` | `.env.defaults` | Integer duration `1000`–`60000` milliseconds read through `Knob.integer`, stamped on `<html data-callout-ms>` to bound transient reply/termination callout lifetime while open review gates remain pinned. |
 | `PLURNK_ACP_URL` | Daemon / operator environment | Optional same-origin path or `http(s):` URL (without embedded credentials or fragments) from which `/xr` derives the daemon `/notifications` URL (`data-notifications-url` on `<html>`) and external `connect-src` origin; empty or unset selects same-origin `/notifications`. |
@@ -42,9 +42,10 @@ substituting hidden defaults.
 
 | Request | Resolution |
 | :--- | :--- |
-| `GET /xr[?query]` | `303` redirect to `/xr/[?query]` so relative `assets/*` references inside `otm-build` HTML resolve beneath `/xr/`. |
-| `GET /xr/`, `GET /xr/index.html` | Serves the configured 2D launch shell HTML (`200`, `text/html; charset=utf-8`). |
+| `GET /xr[?query]` | `303` redirect to `/xr/[?query]` so relative `assets/*` and `icons/*` references inside `otm-build` HTML resolve beneath `/xr/`. |
+| `GET /xr/`, `GET /xr/index.html` | Serves the configured 2D airlock HTML (`200`, `text/html; charset=utf-8`). |
 | `GET /xr/assets/<build-generated-name>` | Serves the `otm-build`-compiled JavaScript or 5-S CSS asset from `dist/assets.json`. |
+| `GET /xr/icons/plurnk-3d.svg` | Serves the 3D-glasses Plurnk hamster mascot SVG (`image/svg+xml`) alongside `/xr/icons/NOTO-NOTICE.txt` and `/xr/icons/APACHE-2.0.txt`. |
 | `GET /xr/vendor/OTM-LICENSE.txt` | Serves the bundled `on_the_money` MIT license attribution. |
 | `HEAD` on any served path | Same status and headers as `GET`, with an empty body. |
 | Unlisted path under `/xr/*` | `404` HTML error document, never a SPA fallback to `index.html` or a filesystem path lookup. |
@@ -81,8 +82,8 @@ are emitted.
 
 In the browser, `xr/engine/posture.js` checks `isSecureContext` before reading
 `navigator.xr`: on non-secure HTTP origins (such as unencrypted LAN IPs), the
-shell writes `the("xr-posture", "2d-insecure")` and reveals the HTTPS /
-`localhost` guidance via `@layer state` CSS rather than failing silently.
+airlock writes `the("xr-posture", "2d-insecure")`, keeps both XR entry buttons
+disabled, and reveals the HTTPS / `localhost` guidance via `@layer state` CSS.
 
 ## §xr-watch-plane Watch Plane SSE client, auth postures, and salience reducer
 
@@ -98,8 +99,8 @@ shell writes `the("xr-posture", "2d-insecure")` and reveals the HTTPS /
 ## §xr-spatial-topology OKLCH palette, cylindrical constellation, and callout queue
 
 `xr/engine/palette.js` and `xr/engine/topology.js` compute one input-agnostic
-spatial frame shared 1:1 by Web Audio HRTF `PannerNode`s and WebXR/WebGL2/2D
-renderers:
+spatial frame shared 1:1 by Web Audio HRTF `PannerNode`s and the WebXR/WebGL2
+renderer:
 
 | Aspect | Contract |
 | :--- | :--- |
@@ -120,18 +121,41 @@ audio assets or runtime dependencies:
 | Salience separation & anti-fatigue bounds | Idle state allocates zero oscillators (`0.0` output). Routine `activity` cues (`loop/started`, `stream/concluded`) pass through a `< 900 Hz` low-pass filter with per-session refractory cooldown (`1600 ms`) and a global active-transient cap (`6`). Open human gates (`gates > 0` level state) sustain a `0.25 Hz` breathing `sus4` dyad at the gated session's `(x, y, z)`—starting smoothly on `notifications/snapshot` or chiming softly on live `gate-opened`—and release immediately when `gates === 0`. `gate-settled` and `terminated` cues play consonant upward resolution (`accept` / `200`), soft park (`202`), muted release (`499` / `reject`), or a `< 220 Hz` fifth drop (`>= 400`). |
 | User-gesture unlock & teardown | Lazily creates and resumes `AudioContext` on user gesture (`unlock()`), honors master `setGain(0..1)` and `setMuted(boolean)` / `toggleMuted()`, and stops all active nodes before `AudioContext.close()` on `dispose()`. |
 
-## §xr-launch-shell OTM 2D launch shell and `xr/engine/` firewall
+## §xr-constellation-renderer Direct WebXR and WebGL2 SDF constellation renderer
 
-The `/xr/` document uses `on_the_money` (`the`, `on`, `$.reconcile`, and the 5-S
-`@layer schema, scheme, structure, style, state;` green stylesheet substrate) for
-the flat 2D ambient monitor shell while isolating WebXR/WebGL/Web Audio plumbing
+`xr/engine/constellation-math.js` and `xr/engine/xr-renderer.js` render stereo
+`XRWebGLLayer` peripheral constellations directly over WebXR + WebGL2 with zero
+third-party 3D libraries:
+
+| Aspect | Contract |
+| :--- | :--- |
+| Temporal smoothing & orbital kinematics (`constellation-math.js`) | Exponentially smooths orb `(x, y, z)` coordinates, `opacity`, and `gateFactor` ($\tau = 0.18\text{ s}$), adds gentle tangent-plane orbital motion (`0.018 m`, `0.65 rad/s`) to `running` `satellite` children, decays `25°` Crimson failure flashes (`>= 400`) exponentially, and packs reusable `Float32Array` instance/vertex buffers (`ORB_INSTANCE_FLOATS = 11`, `LINE_VERTEX_FLOATS = 7`). |
+| Instanced SDF orbs & gradient tethers (`xr-renderer.js`) | Compiles `#version 300 es` instanced camera-aligned SDF sphere billboards (`0.085 m` workspace hub, `0.052 m` root session, `0.032 m` child satellite; Fresnel rim, equal-luminance OKLCH core, synchronous activity ripple, `75°` Amber gate halo) and `gl.LINES` gradient tether filaments (`Workspace Hub ── Session ── Satellite` plus active controller ray) using premultiplied alpha. |
+| Stereo `immersive-ar` & `immersive-vr` loop | Requests `local-floor` (falling back to `local`), clears `rgba(0, 0, 0, 0)` in `immersive-ar` for transparent passthrough behind 2D windows and `#050807` in `immersive-vr`, feeds `XRViewerPose` head orientation/position into `audio.setListenerPose(...)` every frame, and cleans up on `XRSession.onend` or `dispose()`. |
+
+## §xr-controller-input Physical tracked-pointer controller manipulation
+
+`xr/engine/xr-input.js` lets operators arrange peripheral constellations and
+toggle visibility/audio from physical W3C `xr-standard` controllers without
+mutating daemon state:
+
+| Aspect | Contract |
+| :--- | :--- |
+| Focus & modality gate | Processes input **only** when `xrSession.visibilityState === "visible"`, `source.targetRayMode === "tracked-pointer"`, and `!source.hand`. Backgrounded/blurred Seamless Multitasking focus and bare `XRHand` hand tracking are ignored. |
+| Forgiving ray-sphere picking & Trigger drag (`buttons[0]`, `axes[3]`) | Intersects controller rays against visible orbs (`1.65x` radius forgiveness, `0.055 m` floor) with `satellite -> session -> workspace` priority and hover micro-haptics. Holding Trigger (`buttons[0]`) on a workspace hub updates `setWorkspaceAnchor` (moving tethered sessions + `PannerNode`s rigidly); holding Trigger on a session/satellite updates `setSessionOffset`, with thumbstick vertical axis `axes[3]` adjusting depth $r \in [0.9\text{ m}, 3.2\text{ m}]$ and persisting layout on release. |
+| Face button quick toggles (`buttons[4]`, `buttons[5]`) | Rising edges on `buttons[4]` (`X` on left, `A` on right) cycle `topology.cycleVisibilityMode()` (`on -> passive -> off -> on`); rising edges on `buttons[5]` (`Y` on left, `B` on right) toggle `audio.toggleMuted()`. |
+
+## §xr-launch-shell Minimalist OTM 2D airlock and `xr/engine/` firewall
+
+The `/xr/` document uses `on_the_money` (`the`, `on`, and the 5-S
+`@layer schema, scheme, structure, style, state;` green stylesheet substrate) as
+a minimalist 2D WebXR airlock while isolating WebXR/WebGL2/Web Audio plumbing
 inside `xr/engine/`:
 
-- `<html data-app-name data-notifications-url data-callout-ms data-xr-version>` and `<body data-xr-posture data-connection data-visibility data-audio-muted data-gain data-gate-state>`
-- `<canvas id="xr-peripheral-canvas">` passive visual field (`pointer-events: none`)
-- Capability-revealed `[data-action="enter-xr"]` controls (`immersive-ar` first, falling back to `immersive-vr`, hidden in `2d` and `2d-insecure` postures via `@layer state` CSS)
-- `[data-action="set-visibility"]` 3-state visibility selector (`on | passive | off`), `[data-action="toggle-audio"]` mute toggle, and `#xr-gain` range control persisted under namespace `plurnk-xr`
-- Live Watch status counters (`workspace-count`, `active-count`, `gate-count`) and reconciled `#xr-gate-list` displaying canonical `<workspace>#<session>` addresses and summaries for open human review gates
+- `<html data-app-name data-notifications-url data-callout-ms data-xr-version>` and `<body data-xr-posture data-xr-session data-connection data-visibility data-audio-muted data-gain>`
+- Centered `#xr-mascot` (`icons/plurnk-3d.svg` — Plurnk hamster wearing red/cyan 3D anaglyph glasses)
+- Side-by-side `[data-action="enter-xr"]` buttons (`[data-xr-mode="immersive-vr"]` **Enter VR** and `[data-xr-mode="immersive-ar"]` **Enter AR**), enabled independently via `probeXrCapabilities` (`navigator.xr.isSessionSupported`) and unlocking `AudioContext` + requesting the matching `XRSession` in a single user gesture
+- Quiet single-line `#xr-airlock-note` status line revealed only when `2d-insecure`, `2d`, `signed-out`, or `xr-session="active"`
 - ESLint enforces the boundary mechanically: `xr/*.js` satisfies `on_the_money/eslint-config`, `otm-lint`, and `stylelint`, whereas `xr/engine/**/*.js` is forbidden from importing `on_the_money` or accessing `document`.
 
 ## §xr-package Lean optional package contract

@@ -19,7 +19,7 @@ function toXrInventoryPath(rawHref) {
 }
 
 /**
- * {§xr-launch-shell} Stamp resolved module configuration onto the `otm-build` `/xr/` launch HTML
+ * {§xr-launch-shell} Stamp resolved module configuration onto the `otm-build` `/xr/` airlock HTML
  * and render standalone HTML error documents without inline scripts or styles.
  */
 export default class Documents {
@@ -87,23 +87,6 @@ export default class Documents {
             stamped = stamped.replace(
                 /<title>[^<]*<\/title>/iu,
                 `<title>${escapedName}</title>`,
-            );
-            stamped = stamped.replace(
-                /<h1 data-app-title(?:="")?>[^<]*<\/h1>/iu,
-                `<h1 data-app-title>${escapedName}</h1>`,
-            );
-            stamped = stamped.replace(
-                /(<input\b[^>]*\bid="xr-gain"[^>]*\bvalue=")\d+(")/iu,
-                `$1${gainAttr}$2`,
-            );
-            stamped = stamped.replace(
-                /<span data-text="gain">[^<]*<\/span>/iu,
-                `<span data-text="gain">${gainAttr}</span>`,
-            );
-            stamped = stamped.replaceAll(
-                /(<button\b[^>]*\bdata-visibility-option="(on|passive|off)"[^>]*\baria-pressed=")(?:true|false)(")/giu,
-                (_whole, prefix, mode, suffix) =>
-                    `${prefix}${String(mode).toLowerCase() === initialVisibility ? "true" : "false"}${suffix}`,
             );
             this.#shell = Buffer.from(stamped, "utf8");
         }
