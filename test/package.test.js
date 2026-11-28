@@ -1,0 +1,94 @@
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { readFile, readdir } from "node:fs/promises";
+import { builtinModules } from "node:module";
+import { promisify } from "node:util";
+import { test } from "node:test";
+
+const execFileAsync = promisify(execFile);
+
+test("{§xr-package} runtime dependencies remain strictly @plurnk/plurnk-meta and xr/engine stays OTM-free", async () => {
+    const manifest = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
+    assert.deepEqual(
+        Object.keys(manifest.dependencies ?? {}),
+        ["@plurnk/plurnk-meta"],
+        "zero third-party runtime dependencies so default optionalDependencies bundling stays featherweight",
+    );
+    assert.deepEqual(Object.keys(manifest.peerDependencies ?? {}).toSorted(), [
+        "@plurnk/plurnk-contracts",
+        "@plurnk/plurnk-modules",
+    ]);
+
+    const declared = new Set([
+        ...Object.keys(manifest.dependencies ?? {}),
+        ...Object.keys(manifest.peerDependencies ?? {}),
+    ]);
+    const srcDir = new URL("../src/", import.meta.url);
+    /** @type {string[]} */
+    const undeclared = [];
+    for (const name of (await readdir(srcDir)).filter((file) => file.endsWith(".js")).toSorted()) {
+        const source = await readFile(new URL(name, srcDir), "utf8");
+        for (const [, specifier] of source.matchAll(/\b(?:from|import)\s*\(?\s*["']([^"'./][^"']*)["']/gu)) {
+            if (specifier.startsWith("node:") || builtinModules.includes(specifier)) continue;
+            const pkg = specifier.split("/").slice(0, specifier.startsWith("@") ? 2 : 1).join("/");
+            if (!declared.has(pkg)) undeclared.push(`${name}: ${pkg}`);
+        }
+    }
+    assert.deepEqual(undeclared, []);
+
+    const engineDir = new URL("../xr/engine/", import.meta.url);
+    /** @type {string[]} */
+    const engineExternalImports = [];
+    for (const name of (await readdir(engineDir)).filter((file) => file.endsWith(".js")).toSorted()) {
+        const source = await readFile(new URL(name, engineDir), "utf8");
+        for (const [, specifier] of source.matchAll(/\b(?:from|import)\s*\(?\s*["']([^"'./][^"']*)["']/gu)) {
+            engineExternalImports.push(`${name}: ${specifier}`);
+        }
+    }
+    assert.deepEqual(engineExternalImports, [], "xr/engine modules use pure Web APIs with zero OTM/third-party coupling");
+});
+
+test("{§xr-package} package exports, .env.defaults floor, and packed tarball stay complete and compact", async () => {
+    const manifest = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
+    assert.deepEqual(manifest.exports, {
+        "./module": {
+            types: "./types/module.d.ts",
+            default: "./src/module.js",
+        },
+        "./package.json": "./package.json",
+    });
+
+    const defaults = await readFile(new URL("../.env.defaults", import.meta.url), "utf8");
+    assert.match(defaults, /^PLURNK_XR_APP_NAME="Plurnk XR"$/mu);
+    assert.match(defaults, /^PLURNK_XR_INITIAL_GAIN=35$/mu);
+
+    const { stdout } = await execFileAsync("npm", ["pack", "--dry-run", "--ignore-scripts", "--json"], {
+        cwd: new URL("../", import.meta.url),
+    });
+    const parsed = JSON.parse(stdout);
+    const packResult = Array.isArray(parsed) ? parsed[0] : (parsed[manifest.name] ?? parsed);
+    assert.ok(packResult);
+    const packedPaths = new Set(packResult.files.map((entry) => entry.path));
+    for (const required of [
+        ".env.defaults",
+        "types/module.d.ts",
+        "src/module.js",
+        "dist/assets.json",
+        "dist/index.html",
+        "dist/vendor/OTM-LICENSE.txt",
+        "README.md",
+        "ARCHITECTURE.md",
+        "SPEC.md",
+        "LICENSE",
+    ]) {
+        assert.ok(packedPaths.has(required), `packed tarball includes ${required}`);
+    }
+    for (const entry of packedPaths) {
+        assert.ok(!entry.startsWith("test/"), `test file ${entry} excluded from tarball`);
+        assert.ok(!entry.startsWith("xr/"), `raw frontend source ${entry} excluded from tarball`);
+    }
+    assert.ok(
+        packResult.size < 65_536,
+        `packed tarball (${packResult.size} bytes) stays well under 64 KiB`,
+    );
+});

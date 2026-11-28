@@ -1,0 +1,38 @@
+@layer state {
+    [data-posture-key],
+    [data-xr-entry],
+    [data-audio-label] {
+        display: none;
+    }
+
+    body[data-xr-posture="probing"] [data-posture-key="probing"],
+    body[data-xr-posture="immersive-ar"] [data-posture-key="immersive-ar"],
+    body[data-xr-posture="immersive-vr"] [data-posture-key="immersive-vr"],
+    body[data-xr-posture="2d"] [data-posture-key="2d"],
+    body[data-xr-posture="2d-insecure"] [data-posture-key="2d-insecure"] {
+        display: block;
+    }
+
+    body[data-xr-posture="immersive-ar"] [data-xr-entry="immersive-ar"],
+    body[data-xr-posture="immersive-vr"] [data-xr-entry="immersive-vr"] {
+        display: inline-block;
+    }
+
+    body[data-xr-posture="immersive-ar"] #xr-posture-badges,
+    body[data-xr-posture="immersive-vr"] #xr-posture-badges {
+        border-color: var(--otm-primary);
+    }
+
+    body[data-xr-posture="2d-insecure"] #xr-posture-badges {
+        border-color: var(--xr-warning-border);
+    }
+
+    #xr-audio-toggle[aria-pressed="false"] [data-audio-label="enable"],
+    #xr-audio-toggle[aria-pressed="true"] [data-audio-label="mute"] {
+        display: inline;
+    }
+
+    body[data-audio-muted="true"] #xr-audio-toggle {
+        opacity: 0.72;
+    }
+}

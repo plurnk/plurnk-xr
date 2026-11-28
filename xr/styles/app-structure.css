@@ -1,0 +1,57 @@
+@layer structure {
+    #xr-peripheral-canvas {
+        position: fixed;
+        inset: 0;
+        inline-size: 100%;
+        block-size: 100%;
+        pointer-events: none;
+    }
+
+    body > main {
+        position: relative;
+        z-index: 1;
+        max-inline-size: 48rem;
+        margin-inline: auto;
+        padding-block: 2rem;
+        padding-inline: 1.25rem;
+    }
+
+    #xr-launch-card > header {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 1rem;
+    }
+
+    #xr-launch-card > header h1,
+    #xr-launch-card > header p {
+        margin-block: 0;
+    }
+
+    #xr-controls {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.75rem;
+        margin-block-end: 0;
+    }
+
+    #xr-controls > button {
+        inline-size: auto;
+        margin-block-end: 0;
+    }
+
+    #xr-controls > label {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+        margin-inline-start: auto;
+        margin-block-end: 0;
+    }
+
+    #xr-controls > label > input {
+        inline-size: 9rem;
+        margin-block-end: 0;
+    }
+}

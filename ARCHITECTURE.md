@@ -25,15 +25,17 @@ flowchart LR
     end
 
     subgraph Periphery["Passive 360° Periphery (/xr — Zero XR Input Capture)"]
-        Reducer["Notification State Reducer"]
-        Audio["Web Audio HRTF Spatializer"]
-        Visuals["immersive-ar · immersive-vr · 2D Canvas<br/>Orbs & <workspace>#<session> Pop-Up Callouts"]
+        Shell["xr/ OTM 2D Shell & on_the_money/live sse()"]
+        Reducer["xr/engine/ Notification Reducer"]
+        Audio["xr/engine/ Web Audio HRTF Spatializer"]
+        Visuals["xr/engine/ WebXR · WebGL2 · OffscreenCanvas<br/>Orbs & <workspace>#<session> Pop-Up Callouts"]
+        Shell -->|"pure JS events"| Reducer
         Reducer --> Audio & Visuals
     end
 
     ACP & WebMount <-->|"prompts · diffs · gate decisions"| WebUI
-    XrMount -->|"static shell & dist/ assets"| Reducer
-    SSE -->|"discrete state transitions"| Reducer
+    XrMount -->|"static shell & dist/ assets"| Shell
+    SSE -->|"discrete state transitions"| Shell
 ```
 
 ## One owner per fact
@@ -44,12 +46,23 @@ flowchart LR
 | Workspaces, sessions, loops, consent gates, journal | Daemon (`@plurnk/plurnk-service`) | Passively project discrete `DaemonNotification` transitions; own no daemon policy, database, or agent lifecycle. |
 | Credential issuance, verification, sign-in posture | Daemon credential authority | Respect loopback, BFF cookie, and Bearer postures on `/xr` and `GET /notifications`; never mint credentials or weaken origin checks. |
 | Interactive prompts, code review, gate resolution, links | Foreground 2D clients (`plurnk-web`, `plurnk` Term, IDEs) | Capture **zero XR controller/hand input** and open no links or prompts in v1; label callouts with `<workspace>#<session>` so the operator acts directly in their 2D window. |
-| Spatial audio & peripheral rendering | Browser Web Audio API, WebXR, WebGL2, 2D Canvas | Synthesize procedural HRTF audio and lightweight translucent visuals locally with zero WebGL/XR dependency bleed into `@plurnk/plurnk-web`. |
-| Asset compilation and packaging | Vite (build-time) and `dist/` asset inventory | Serve prebuilt local assets from a fixed manifest; ship no runtime bundler, CDN fetch, or committed build artifacts. |
+| 2D launch shell, capability posture & SSE intake | `on_the_money` (`xr/`, 5-S CSS, `on_the_money/live` `sse()`) | Semantic HTML, attribute-driven capability/posture state (`the()`), audio preference persistence, and authenticated SSE transport. |
+| Spatial audio & peripheral rendering | `xr/engine/` (Web Audio API, WebXR, WebGL2, `OffscreenCanvas`) | Pure DOM-free, OTM-free JS synthesizing procedural HRTF audio and lightweight visuals with zero WebGL/XR dependency bleed into `@plurnk/plurnk-web`. |
+| Asset compilation and packaging | `otm-build` (`esbuild`) and `dist/` asset inventory | Bundle local OTM + engine modules into pre-compressed `dist/` assets with `@plurnk/plurnk-meta` as the sole runtime npm dependency. |
 
 ## Core invariants
 
-### 1. Passive periphery, zero XR input capture (v1)
+### 1. Strict `xr/` (OTM) vs. `xr/engine/` (Spatial/Audio) firewall
+
+`on_the_money` excels at declarative 2D HTML state, capability gating, and SSE
+transport (`on_the_money/live`), whereas inside an active `immersive-ar` or
+`immersive-vr` session the DOM is invisible and frame rendering runs at 72–120 Hz
+on an `XRWebGLLayer` framebuffer:
+
+- **`xr/` (`index.html`, `styles/*.css`, `app.js`):** Pure OTM (5-S `@layer schema, scheme, structure, style, state;`, `the`, `on`, `sse`, `otm-lint`, `stylelint`). Owns the 2D launch/monitor document, capability detection state, gain/mute persistence, and SSE intake.
+- **`xr/engine/`:** Pure JavaScript over Web Audio API, WebXR, WebGL2, and `OffscreenCanvas`. ESLint forbids importing `on_the_money` or accessing `document` inside `xr/engine/`; structured graph state and frame/audio loops never pass through DOM attributes or `MutationObserver`.
+
+### 2. Passive periphery, zero XR input capture (v1)
 
 Under headset multitasking (such as Meta Quest Horizon OS Seamless Multitasking),
 the operator's hands, keyboard, and pointer belong to floating 2D windows in the
@@ -69,7 +82,7 @@ layer**:
   browser policies (`Enter AR` / `Enter VR`, `Enable Audio` user-gesture unlock,
   mute, and master gain).
 
-### 2. Information-theoretic silence and salience separation
+### 3. Information-theoretic silence and salience separation
 
 Continuous "generative music" across half a dozen active sessions becomes noise
 fatigue within minutes. Audio and visual density must scale with **decision
@@ -85,7 +98,7 @@ salience**, not raw event volume:
 | `loop/gate-settled` | Immediate harmonic resolution back into the quiet floor | Amber clears; gate callout dismisses immediately |
 | `loop/terminated` & terminal reply excerpts | Consonant cadence (`200`), soft park (`202`), muted release (`499`), or low drop (`>= 400`) | Self-dismissing Pop-Up Video caption with `<workspace>#<session>` outcome or brief reply excerpt |
 
-### 3. Progressive platform cascade and Secure Context boundary
+### 4. Progressive platform cascade and Secure Context boundary
 
 One state store and Web Audio engine drive three rendering postures:
 
@@ -93,15 +106,15 @@ One state store and Web Audio engine drive three rendering postures:
 | :--- | :--- | :--- |
 | `immersive-ar` | Meta Quest Browser (Horizon OS Seamless Multitasking), Android XR Chrome | Full-color passthrough background behind floating 2D work windows with world-anchored peripheral orbs and callouts. |
 | `immersive-vr` | Apple Vision Pro (visionOS Safari), VR-only headsets | Minimal dark horizon peripheral field + full HRTF spatial audio when passthrough AR is unavailable. |
-| `2D ambient` | Desktop/mobile browsers, or headset tab prior to entering XR | Flat 2D peripheral canvas + binaural Web Audio monitor tab usable without a headset. |
+| `2d` / `2d-insecure` | Desktop/mobile browsers, or headset tab prior to entering XR | Flat 2D peripheral canvas + binaural Web Audio monitor tab usable without a headset. |
 
 `navigator.xr` requires a browser **Secure Context** (`https://` or
 `http://localhost` / `127.0.0.1`). When a headset connects to a workstation
 daemon across a LAN or overlay network, plain `http://<lan-ip>:1066/xr` will not
 expose WebXR; deployments over a network must terminate TLS (for example via
 Tailscale HTTPS or a reverse proxy) or tunnel loopback (`adb reverse`). Over
-insecure non-loopback HTTP, `/xr` degrades to the 2D surface and states why
-WebXR is unavailable rather than failing silently.
+insecure non-loopback HTTP, `/xr` degrades to `2d-insecure` posture and states
+why WebXR is unavailable rather than failing silently.
 
 ## Configuration authority
 
