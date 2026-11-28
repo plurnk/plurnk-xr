@@ -48,29 +48,40 @@ export default class Documents {
      * @param {{
      *   readonly appName: string | null,
      *   readonly initialGain: number | null,
+     *   readonly initialVisibility: "on" | "passive" | "off" | null,
+     *   readonly calloutMs: number | null,
      *   readonly notificationsUrl: string | null,
      * }} config
      */
-    constructor(rootHtml, { appName, initialGain, notificationsUrl }) {
+    constructor(rootHtml, { appName, initialGain, initialVisibility, calloutMs, notificationsUrl }) {
         this.#stylesheetPath = Documents.stylesheet(rootHtml);
         this.#appName = appName ?? "Plurnk XR";
 
-        if (appName !== null && initialGain !== null && notificationsUrl !== null) {
+        if (
+            appName !== null
+            && initialGain !== null
+            && initialVisibility !== null
+            && calloutMs !== null
+            && notificationsUrl !== null
+        ) {
             const escapedName = escapeHtml(appName);
             const escapedNotifUrl = escapeHtml(notificationsUrl);
             const escapedVersion = escapeHtml(String(XR_PACKAGE_VERSION));
             const gainAttr = String(initialGain);
+            const calloutAttr = String(calloutMs);
 
             let stamped = rootHtml.replace(
                 /<html\b([^>]*)>/iu,
                 (_whole, attrs) =>
-                    `<html${attrs} data-app-name="${escapedName}" data-notifications-url="${escapedNotifUrl}" data-xr-version="${escapedVersion}">`,
+                    `<html${attrs} data-app-name="${escapedName}" data-notifications-url="${escapedNotifUrl}" data-callout-ms="${calloutAttr}" data-xr-version="${escapedVersion}">`,
             );
             stamped = stamped.replace(
                 /<body\b([^>]*)>/iu,
                 (_whole, attrs) => {
-                    const cleaned = attrs.replace(/\s*\bdata-gain="[^"]*"/iu, "");
-                    return `<body${cleaned} data-gain="${gainAttr}">`;
+                    const cleaned = attrs
+                        .replace(/\s*\bdata-gain="[^"]*"/iu, "")
+                        .replace(/\s*\bdata-visibility="[^"]*"/iu, "");
+                    return `<body${cleaned} data-gain="${gainAttr}" data-visibility="${initialVisibility}">`;
                 },
             );
             stamped = stamped.replace(
@@ -88,6 +99,11 @@ export default class Documents {
             stamped = stamped.replace(
                 /<span data-text="gain">[^<]*<\/span>/iu,
                 `<span data-text="gain">${gainAttr}</span>`,
+            );
+            stamped = stamped.replaceAll(
+                /(<button\b[^>]*\bdata-visibility-option="(on|passive|off)"[^>]*\baria-pressed=")(?:true|false)(")/giu,
+                (_whole, prefix, mode, suffix) =>
+                    `${prefix}${String(mode).toLowerCase() === initialVisibility ? "true" : "false"}${suffix}`,
             );
             this.#shell = Buffer.from(stamped, "utf8");
         }

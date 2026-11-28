@@ -114,8 +114,10 @@ test("{§xr-host} {§xr-assets} {§xr-launch-shell} {§xr-browser-security} /xr 
             const html = await res.text();
             assert.match(html, /data-app-name="Plurnk XR"/u);
             assert.match(html, /data-notifications-url="\/notifications"/u);
+            assert.match(html, /data-callout-ms="8000"/u);
             assert.match(html, /data-xr-version="0\.1\.0"/u);
             assert.match(html, /<body[^>]*\bdata-gain="35"/u);
+            assert.match(html, /<body[^>]*\bdata-visibility="on"/u);
             assert.match(html, /<span data-text="gain">35<\/span>/u);
             assert.match(html, /<canvas id="xr-peripheral-canvas"/u);
             assert.doesNotMatch(html, /<script(?![^>]*\bsrc=)/iu);
@@ -194,6 +196,8 @@ test("{§xr-configuration} {§xr-browser-security} custom knobs, external ACP/is
     await withEnv({
         PLURNK_XR_APP_NAME: "Focus <XR>",
         PLURNK_XR_INITIAL_GAIN: "72",
+        PLURNK_XR_INITIAL_VISIBILITY: "passive",
+        PLURNK_XR_CALLOUT_MS: "12000",
         PLURNK_ACP_URL: "https://acp.example:8443/acp",
     }, async () => {
         const xrModule = createModule();
@@ -210,7 +214,10 @@ test("{§xr-configuration} {§xr-browser-security} custom knobs, external ACP/is
             assert.match(html, /<title>Focus &lt;XR&gt;<\/title>/u);
             assert.match(html, /<h1 data-app-title(?:="")?>Focus &lt;XR&gt;<\/h1>/u);
             assert.match(html, /data-notifications-url="https:\/\/acp\.example:8443\/notifications"/u);
+            assert.match(html, /data-callout-ms="12000"/u);
             assert.match(html, /<body[^>]*\bdata-gain="72"/u);
+            assert.match(html, /<body[^>]*\bdata-visibility="passive"/u);
+            assert.match(html, /data-visibility-option="passive"[^>]*aria-pressed="true"/u);
             assert.match(html, /<span data-text="gain">72<\/span>/u);
             assert.match(html, /id="xr-gain"[^>]*value="72"/u);
 
@@ -227,12 +234,20 @@ test("{§xr-configuration} {§xr-browser-security} custom knobs, external ACP/is
     await withEnv({
         PLURNK_XR_APP_NAME: "   ",
         PLURNK_XR_INITIAL_GAIN: "150",
+        PLURNK_XR_INITIAL_VISIBILITY: "strobe",
+        PLURNK_XR_CALLOUT_MS: "500",
         PLURNK_ACP_URL: "ftp://invalid.example/acp",
     }, async () => {
         const xrModule = createModule();
         assert.deepEqual(
             xrModule.contained?.map((entry) => entry.key),
-            ["PLURNK_XR_APP_NAME", "PLURNK_XR_INITIAL_GAIN", "PLURNK_ACP_URL"],
+            [
+                "PLURNK_XR_APP_NAME",
+                "PLURNK_XR_INITIAL_GAIN",
+                "PLURNK_XR_INITIAL_VISIBILITY",
+                "PLURNK_XR_CALLOUT_MS",
+                "PLURNK_ACP_URL",
+            ],
         );
         const host = await startMountedServer(xrModule);
         try {

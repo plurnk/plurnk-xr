@@ -12,7 +12,8 @@
         --xr-warning-surface: color-mix(in srgb, var(--xr-warning-border) 12%, var(--otm-card-background-color));
     }
 
-    #xr-posture-badges {
+    #xr-posture-badges,
+    #xr-connection-badges {
         padding: 0.25rem 0.65rem;
         border: 1px solid var(--otm-muted-border-color);
         border-radius: 999px;
@@ -20,8 +21,23 @@
         white-space: nowrap;
     }
 
-    #xr-insecure-notice {
+    #xr-insecure-notice,
+    #xr-auth-notice {
         padding: 0.75rem 1rem;
+        border-inline-start: 3px solid var(--xr-warning-border);
+        border-radius: 0.25rem;
+        background-color: var(--xr-warning-surface);
+        font-size: 0.85rem;
+    }
+
+    #xr-counts,
+    #xr-gates-clear {
+        color: var(--otm-muted-color);
+        font-size: 0.85rem;
+    }
+
+    #xr-gate-list > li {
+        padding: 0.5rem 0.75rem;
         border-inline-start: 3px solid var(--xr-warning-border);
         border-radius: 0.25rem;
         background-color: var(--xr-warning-surface);

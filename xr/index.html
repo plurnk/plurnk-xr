@@ -7,41 +7,86 @@
   <link rel="stylesheet" href="./styles/index.css">
   <script type="module" src="./app.js"></script>
 </head>
-<body data-xr-posture="probing" data-audio-muted="false" data-gain="35">
+<body
+  data-xr-posture="probing"
+  data-connection="connecting"
+  data-visibility="on"
+  data-audio-muted="false"
+  data-gain="35"
+  data-gate-state="clear"
+>
   <canvas id="xr-peripheral-canvas" aria-label="Peripheral workspace awareness field"></canvas>
   <main>
     <article id="xr-launch-card">
       <header>
         <div>
           <h1 data-app-title>Plurnk XR</h1>
-          <p>Passive peripheral awareness across concurrent workspaces and review gates.</p>
+          <p>Synesthetic peripheral awareness across concurrent workspaces and review gates.</p>
         </div>
-        <p id="xr-posture-badges" role="status" aria-live="polite">
-          <span data-posture-key="probing">Checking WebXR…</span>
-          <span data-posture-key="immersive-ar">AR Passthrough Ready</span>
-          <span data-posture-key="immersive-vr">VR Horizon Ready</span>
-          <span data-posture-key="2d">2D Ambient Monitor</span>
-          <span data-posture-key="2d-insecure">2D Ambient (HTTP)</span>
-        </p>
+        <div id="xr-status-pills" role="status" aria-live="polite">
+          <p id="xr-connection-badges">
+            <span data-connection-key="connecting">Connecting…</span>
+            <span data-connection-key="connected">Live Watch</span>
+            <span data-connection-key="disconnected">Reconnecting…</span>
+            <span data-connection-key="signed-out">Sign in required</span>
+          </p>
+          <p id="xr-posture-badges">
+            <span data-posture-key="probing">Checking WebXR…</span>
+            <span data-posture-key="immersive-ar">AR Passthrough Ready</span>
+            <span data-posture-key="immersive-vr">VR Horizon Ready</span>
+            <span data-posture-key="2d">2D Ambient Monitor</span>
+            <span data-posture-key="2d-insecure">2D Ambient (HTTP)</span>
+          </p>
+        </div>
       </header>
 
       <p id="xr-insecure-notice" data-posture-key="2d-insecure">
         WebXR requires HTTPS or localhost. Serve /xr/ over TLS (for example Tailscale HTTPS) or adb reverse to enter headset mode.
       </p>
 
+      <p id="xr-auth-notice" data-connection-key="signed-out">
+        Sign in on the primary Plurnk web workbench (/) to authorize the /notifications Watch stream.
+      </p>
+
       <section id="xr-controls" aria-label="Peripheral launch controls">
         <button type="button" data-action="enter-xr" data-xr-entry="immersive-ar">Enter AR Periphery</button>
         <button type="button" data-action="enter-xr" data-xr-entry="immersive-vr">Enter VR Periphery</button>
+
+        <div id="xr-visibility-group" role="group" aria-label="Constellation visibility">
+          <button type="button" data-action="set-visibility" data-visibility-option="on" aria-pressed="true">Orbs: On</button>
+          <button type="button" data-action="set-visibility" data-visibility-option="passive" aria-pressed="false">Passive</button>
+          <button type="button" data-action="set-visibility" data-visibility-option="off" aria-pressed="false">Off</button>
+        </div>
+
         <button id="xr-audio-toggle" type="button" data-action="toggle-audio" aria-pressed="false">
           <span data-audio-label="enable">Enable Audio</span>
           <span data-audio-label="mute">Mute Audio</span>
         </button>
+
         <label for="xr-gain">
           <span>Gain</span>
           <input id="xr-gain" type="range" min="0" max="100" value="35">
           <output for="xr-gain"><span data-text="gain">35</span>%</output>
         </label>
       </section>
+
+      <footer id="xr-watch-summary">
+        <p id="xr-counts">
+          <span><strong data-text="workspace-count">0</strong> workspaces</span>
+          <span>·</span>
+          <span><strong data-text="active-count">0</strong> active</span>
+          <span>·</span>
+          <span><strong data-text="gate-count">0</strong> open gates</span>
+        </p>
+        <p id="xr-gates-clear">No human review gates waiting.</p>
+        <ul id="xr-gate-list" aria-label="Open human review gates"></ul>
+        <template id="xr-gate-item">
+          <li data-otm-scope>
+            <code data-text="gate-address">workspace#session</code>
+            <span data-text="gate-summary">awaiting review</span>
+          </li>
+        </template>
+      </footer>
     </article>
   </main>
 </body>

@@ -28,13 +28,15 @@ lifecycle.
 | :--- | :--- | :--- |
 | `PLURNK_XR_APP_NAME` | `.env.defaults` | Trimmed non-empty string (`1`–`100` characters, no Unicode control characters) stamped on `<title>`, `<h1 data-app-title>`, and `<html data-app-name>`. |
 | `PLURNK_XR_INITIAL_GAIN` | `.env.defaults` | Integer percentage `0`–`100` read through `@plurnk/plurnk-meta` `Knob.integer` with no inline fallback, stamped on `<body data-gain>`, `<span data-text="gain">`, and `#xr-gain`. |
+| `PLURNK_XR_INITIAL_VISIBILITY` | `.env.defaults` | Case-insensitive enum `on \| passive \| off` read through `Knob.text`, stamped on `<body data-visibility>` and selecting the initial constellation visibility posture when no persisted preference exists. |
+| `PLURNK_XR_CALLOUT_MS` | `.env.defaults` | Integer duration `1000`–`60000` milliseconds read through `Knob.integer`, stamped on `<html data-callout-ms>` to bound transient reply/termination callout lifetime while open review gates remain pinned. |
 | `PLURNK_ACP_URL` | Daemon / operator environment | Optional same-origin path or `http(s):` URL (without embedded credentials or fragments) from which `/xr` derives the daemon `/notifications` URL (`data-notifications-url` on `<html>`) and external `connect-src` origin; empty or unset selects same-origin `/notifications`. |
 
-Invalid values for `PLURNK_XR_APP_NAME`, `PLURNK_XR_INITIAL_GAIN`, or
-`PLURNK_ACP_URL` are recorded in `module.contained` (`{ key, message }`) and
-answer `503` HTML error documents on `/xr/` document routes without failing
-daemon boot or interfering with other daemon mounts. Missing `.env.defaults`
-floor keys throw at startup rather than substituting hidden defaults.
+Invalid values for `PLURNK_XR_*` or `PLURNK_ACP_URL` are recorded in
+`module.contained` (`{ key, message }`) and answer `503` HTML error documents on
+`/xr/` document routes without failing daemon boot or interfering with other
+daemon mounts. Missing `.env.defaults` floor keys throw at startup rather than
+substituting hidden defaults.
 
 ## §xr-assets Static resource inventory and index resolution
 
@@ -82,15 +84,42 @@ In the browser, `xr/engine/posture.js` checks `isSecureContext` before reading
 shell writes `the("xr-posture", "2d-insecure")` and reveals the HTTPS /
 `localhost` guidance via `@layer state` CSS rather than failing silently.
 
+## §xr-watch-plane Watch Plane SSE client, auth postures, and salience reducer
+
+`/xr/` replicates workspace, session, child-lineage, and human-gate state over
+`GET /notifications` (`DaemonNotificationEnvelope.json`) with zero `/acp` calls:
+
+| Aspect | Contract |
+| :--- | :--- |
+| Transport & auth (`xr/watch-client.js`, `xr/auth.js`) | Streams all 21 Watch Plane event types via `on_the_money/live` `sse()` (`fetch`-SSE mode with `Last-Event-ID` replay). Loopback and BFF cookie deployments send `{}` extra headers (`same-origin` credentials); when `localStorage["plurnk_oidc_grant"]` holds a grant matching the notifications origin, attaches `Authorization: Bearer <accessToken>` (refreshing via `refresh_token` before expiry and reacting to cross-tab `storage` events). Unrecoverable `401`/`403` responses stop retrying and transition `connection` to `signed-out`. |
+| Homomorphic level state (`xr/engine/watch-store.js`) | `notifications/snapshot` hydrates non-archived workspaces, `origin === "model"` sessions (`root`, `work`, `fork`), and open review gates (`ProposalProjection` with `disposition.decision === "review"`, `ClientInteractionProjection`) with canonical `<workspace>#<session>` addresses and concise single-line summaries (`subject.command` / `subject.title` / `request.message`). Active lifecycles (`running`, `queued`, `parked`) are always retained alongside `gates > 0`; if a session delta targets an unknown `sessionId` while `state.omitted > 0`, `resyncRequired` triggers a fresh snapshot connection. |
+| Edge salience cues (`SalienceCue[]`) | `notifications/snapshot` emits `cues: []` so historical sessions never trigger arrival chimes or toasts on connect. Live deltas emit typed cues: `activity` (`loop/started`, `stream/concluded`), `gate-opened` (`loop/proposal` review, `loop/interaction`), `gate-settled` (`loop/gate-settled`), `replied` (`session/replied`), `terminated` (`loop/parked`, `loop/terminated`), and `notice` (`notice/event`). |
+
+## §xr-spatial-topology OKLCH palette, cylindrical constellation, and callout queue
+
+`xr/engine/palette.js` and `xr/engine/topology.js` compute one input-agnostic
+spatial frame shared 1:1 by Web Audio HRTF `PannerNode`s and WebXR/WebGL2/2D
+renderers:
+
+| Aspect | Contract |
+| :--- | :--- |
+| OKLCH workspace ring (`palette.js`) | Assigns each workspace a deterministic slot (`0`–`7`) on an equal-luminance OKLCH cool/mid ring (Teal, Azure, Emerald, Violet, Cyan, Magenta, Mint, Indigo; `L = 0.74, C = 0.155`) with precomputed linear-gamut-clamped sRGB `[r, g, b]` floats and matching harmonic timbre slot. Amber (`75°`) and Crimson (`25°`) are excluded from workspace identity and reserved for `SEMANTIC_PALETTE.gate` and `SEMANTIC_PALETTE.failed`. |
+| Peripheral wings & parent-relative offsets (`topology.js`) | Default workspace hubs claim persistent alternating left/right peripheral wing slots outside the `±28°` front foveal corridor in right-handed `local-floor` meters ($x = r \sin\theta$, $y = \text{elevation}$, $z = -r \cos\theta$). Root sessions store $(\Delta\theta, \Delta y, \Delta r)$ relative to their workspace hub (omitting untouched empty draft root sessions); `work`/`fork` children store $(\Delta\theta, \Delta y, \Delta r)$ relative to their parent session. Moving a workspace hub (`setWorkspaceAnchor`) moves all tethered descendants rigidly; moving a session (`setSessionOffset`) moves that session and its children; `exportLayout` / `importLayout` persist overrides by canonical name. |
+| Visibility modes (`on \| passive \| off`) | `on` renders active/gated nodes at `1.0` and resting nodes at `0.28` opacity; `passive` renders only active, gated, or recently pulsed nodes (plus their tether ancestors) at `1.0` and fades quiet nodes to `0`; `off` sets visual `targetOpacity = 0` while preserving 3D `(x, y, z)` coordinates for spatial audio. |
+| Callout queue | Open gates produce **pinned** callouts (`pinned: true, expiresAtMs: null`) at their session's `(x, y, z)` that clear immediately upon gate settlement or termination. Live `replied`, `terminated` (`status !== 202`), and `notice` cues enqueue transient callouts (`expiresAtMs = nowMs + calloutMs`, bounded to at most `4` concurrent transient cards without evicting pinned gates). |
+
 ## §xr-launch-shell OTM 2D launch shell and `xr/engine/` firewall
 
-The `/xr/` document uses `on_the_money` (`the`, `on`, and the 5-S `@layer schema, scheme, structure, style, state;` green stylesheet substrate) for the flat 2D ambient monitor shell while isolating WebXR/WebGL/Web Audio plumbing inside `xr/engine/`:
+The `/xr/` document uses `on_the_money` (`the`, `on`, `$.reconcile`, and the 5-S
+`@layer schema, scheme, structure, style, state;` green stylesheet substrate) for
+the flat 2D ambient monitor shell while isolating WebXR/WebGL/Web Audio plumbing
+inside `xr/engine/`:
 
-- `<html data-app-name data-notifications-url data-xr-version>` and `<body data-xr-posture data-audio-muted data-gain>`
+- `<html data-app-name data-notifications-url data-callout-ms data-xr-version>` and `<body data-xr-posture data-connection data-visibility data-audio-muted data-gain data-gate-state>`
 - `<canvas id="xr-peripheral-canvas">` passive visual field (`pointer-events: none`)
 - Capability-revealed `[data-action="enter-xr"]` controls (`immersive-ar` first, falling back to `immersive-vr`, hidden in `2d` and `2d-insecure` postures via `@layer state` CSS)
-- `<button data-action="toggle-audio" type="button" aria-pressed="false">` user-gesture audio toggle persisted under namespace `plurnk-xr`
-- `<input id="xr-gain" type="range" min="0" max="100">` master gain control projecting into `<span data-text="gain">` and persisted under namespace `plurnk-xr`
+- `[data-action="set-visibility"]` 3-state visibility selector (`on | passive | off`), `[data-action="toggle-audio"]` mute toggle, and `#xr-gain` range control persisted under namespace `plurnk-xr`
+- Live Watch status counters (`workspace-count`, `active-count`, `gate-count`) and reconciled `#xr-gate-list` displaying canonical `<workspace>#<session>` addresses and summaries for open human review gates
 - ESLint enforces the boundary mechanically: `xr/*.js` satisfies `on_the_money/eslint-config`, `otm-lint`, and `stylelint`, whereas `xr/engine/**/*.js` is forbidden from importing `on_the_money` or accessing `document`.
 
 ## §xr-package Lean optional package contract

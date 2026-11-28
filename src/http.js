@@ -103,6 +103,30 @@ export function readInitialGain() {
 }
 
 /**
+ * {§xr-configuration} Read and validate `PLURNK_XR_INITIAL_VISIBILITY` (`on | passive | off`).
+ * @returns {"on" | "passive" | "off"}
+ */
+export function readInitialVisibility() {
+    const raw = Knob.text("PLURNK_XR_INITIAL_VISIBILITY").trim().toLowerCase();
+    if (raw !== "on" && raw !== "passive" && raw !== "off") {
+        throw new ConfigurationError("PLURNK_XR_INITIAL_VISIBILITY", "must be on, passive, or off");
+    }
+    return raw;
+}
+
+/**
+ * {§xr-configuration} Read and validate `PLURNK_XR_CALLOUT_MS` (1000–60000) via `Knob.integer`.
+ * @returns {number}
+ */
+export function readCalloutMs() {
+    const ms = Knob.integer("PLURNK_XR_CALLOUT_MS", 1000);
+    if (ms > 60_000) {
+        throw new ConfigurationError("PLURNK_XR_CALLOUT_MS", "must be an integer between 1000 and 60000");
+    }
+    return ms;
+}
+
+/**
  * {§xr-configuration} {§xr-browser-security} Validate optional `PLURNK_ACP_URL` and derive the
  * daemon `/notifications` URL and optional external HTTP origin for `connect-src`.
  * @param {string | undefined} [raw]

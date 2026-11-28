@@ -1,5 +1,6 @@
 @layer state {
     [data-posture-key],
+    [data-connection-key],
     [data-xr-entry],
     [data-audio-label] {
         display: none;
@@ -13,18 +14,34 @@
         display: block;
     }
 
+    body[data-connection="connecting"] [data-connection-key="connecting"],
+    body[data-connection="connected"] [data-connection-key="connected"],
+    body[data-connection="disconnected"] [data-connection-key="disconnected"],
+    body[data-connection="signed-out"] [data-connection-key="signed-out"] {
+        display: block;
+    }
+
     body[data-xr-posture="immersive-ar"] [data-xr-entry="immersive-ar"],
     body[data-xr-posture="immersive-vr"] [data-xr-entry="immersive-vr"] {
         display: inline-block;
     }
 
     body[data-xr-posture="immersive-ar"] #xr-posture-badges,
-    body[data-xr-posture="immersive-vr"] #xr-posture-badges {
+    body[data-xr-posture="immersive-vr"] #xr-posture-badges,
+    body[data-connection="connected"] #xr-connection-badges {
         border-color: var(--otm-primary);
     }
 
-    body[data-xr-posture="2d-insecure"] #xr-posture-badges {
+    body[data-xr-posture="2d-insecure"] #xr-posture-badges,
+    body[data-connection="disconnected"] #xr-connection-badges,
+    body[data-connection="signed-out"] #xr-connection-badges {
         border-color: var(--xr-warning-border);
+    }
+
+    body[data-visibility="on"] [data-visibility-option="on"],
+    body[data-visibility="passive"] [data-visibility-option="passive"],
+    body[data-visibility="off"] [data-visibility-option="off"] {
+        border-color: var(--otm-primary);
     }
 
     #xr-audio-toggle[aria-pressed="false"] [data-audio-label="enable"],
@@ -34,5 +51,10 @@
 
     body[data-audio-muted="true"] #xr-audio-toggle {
         opacity: 0.72;
+    }
+
+    body[data-gate-state="clear"] #xr-gate-list,
+    body[data-gate-state="pending"] #xr-gates-clear {
+        display: none;
     }
 }

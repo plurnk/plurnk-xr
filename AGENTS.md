@@ -8,10 +8,9 @@ before editing the 2D shell in `xr/`.
 ## Boundaries
 
 - **Public daemon contracts only:** Consume only public Plurnk daemon contracts
-  (`@plurnk/plurnk-modules`, `GET /notifications` SSE, daemon credential
-  authority, and any cold-start/resync contract settled in
-  `https://repo.possumtech.com/plurnk/plurnk-service/issues/1601`). Own no
-  listener, daemon, database, or agent lifecycle.
+  (`@plurnk/plurnk-modules`, the `GET /notifications` Watch Plane SSE stream,
+  and daemon credential authority). Own no listener, daemon, database, `/acp`
+  session control connection, or agent lifecycle.
 - **Zero third-party runtime dependencies:** Keep `@plurnk/plurnk-meta` as the
   sole runtime `dependencies` entry so `@plurnk/plurnk-xr` stays featherweight
   for default inclusion in `@plurnk/plurnk-service` `optionalDependencies`.
@@ -19,17 +18,19 @@ before editing the 2D shell in `xr/`.
   `@plurnk/plurnk-xr`, and bundle the frontend at build time via `otm-build`
   (`esbuild` in `devDependencies`).
 - **OTM 2D shell vs. pure-JS spatial engine firewall:** `xr/` (`index.html`,
-  5-S `@layer schema, scheme, structure, style, state;` CSS, `app.js`) uses
-  `on_the_money` (`the`, `on`, `on_the_money/live` `sse()`) for the 2D launch
-  and desktop monitor shell. `xr/engine/` holds pure DOM-free, OTM-free
-  JavaScript (`OffscreenCanvas`, Web Audio API, WebGL2, WebXR); never route
-  structured session graphs or 72–120 Hz render/audio loops through DOM
-  attributes or `MutationObserver`.
-- **Passive periphery in v1:** Do not add XR raycast click targets, in-headset
-  link navigation, or prompt/gate mutation controls in v1. Callouts surface
-  canonical `<workspace>#<session>` addresses for action in 2D foreground windows;
-  native HTML controls live only on the 2D launch shell (XR entry, audio unlock,
-  mute/gain).
+  5-S `@layer schema, scheme, structure, style, state;` CSS, `app.js`,
+  `auth.js`, `watch-client.js`) uses `on_the_money` (`the`, `on`, `$.reconcile`,
+  `on_the_money/live` `sse()`) for the 2D launch/monitor shell and Watch SSE
+  transport. `xr/engine/` holds pure DOM-free, OTM-free JavaScript (`palette.js`,
+  `watch-store.js`, `topology.js`, `posture.js`, `OffscreenCanvas`, Web Audio
+  API, WebGL2, WebXR); never route structured session graphs or 72–120 Hz
+  render/audio loops through DOM attributes or `MutationObserver`.
+- **Non-mutating periphery:** Never open URLs, submit prompts, or mutate consent
+  gates from XR. Callouts surface canonical `<workspace>#<session>` addresses for
+  action in 2D foreground windows. Spatial layout and local audio/visibility
+  controls (`on | passive | off`, mute/gain) remain purely local observer state
+  (whether driven from the 2D shell or physical `tracked-pointer` controllers
+  evaluated in `#5`).
 - **Configuration authority:** Behavioral choices belong in `.env.defaults`
   (`PLURNK_XR_*`), read through `@plurnk/plurnk-meta` `Knob` with no local
   fallback defaults and invalid values isolated into `module.contained`.
