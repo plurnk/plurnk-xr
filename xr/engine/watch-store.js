@@ -865,11 +865,89 @@ export function reduceWatchEnvelope(state, raw) {
             if (wsId === null || typeof data.sessionId !== "number") return unchanged();
             const key = watchSessionKey(wsId, data.sessionId);
             const cur = state.sessions.get(key);
-            if (!cur) return unchanged(state.omitted > 0);
-            const lifecycle = event === "loop/parked" ? "parked" : "running";
             const incomingOpening = event === "loop/started" && typeof data.opening === "string" && data.opening.trim() !== ""
                 ? compactSingleLine(data.opening, 140)
                 : undefined;
+
+            const snap = event === "loop/started" && isRecord(data.session) ? data.session : null;
+            if (snap !== null && typeof snap.id === "number" && typeof snap.name === "string") {
+                const snapId = snap.id;
+                const snapName = snap.name;
+                const ws = state.workspaces.get(wsId);
+                const wsName = ws?.name ?? cur?.workspaceName ?? String(wsId);
+                const projRoot = ws?.projectRoot ?? cur?.projectRoot ?? null;
+                const projLabel = ws?.projectLabel ?? cur?.projectLabel ?? projRoot;
+                const parentSessionId = typeof snap.parentSessionId === "number" ? snap.parentSessionId : null;
+                const parentName = parentSessionId === null
+                    ? null
+                    : (typeof snap.parentName === "string" ? snap.parentName : "_plurnk");
+                const parentOrigin = parentSessionId === null
+                    ? null
+                    : (asSessionOrigin(snap.parentOrigin) ?? "_plurnk");
+                const snapGates = typeof snap.gates === "number" ? snap.gates : 0;
+                const gates = Math.max(snapGates, countSessionGates(wsId, snapId, state.gates));
+                const snapOpening = typeof snap.opening === "string" && snap.opening.trim() !== ""
+                    ? compactSingleLine(snap.opening, 140)
+                    : undefined;
+                const nextOpening = cur?.opening ?? snapOpening ?? incomingOpening;
+                const parsedSnapReply = parseWatchReply(snap.reply);
+                const nextReply = cur?.reply !== null && cur?.reply !== undefined
+                    && (parsedSnapReply === null || cur.reply.id > parsedSnapReply.id)
+                    ? cur.reply
+                    : parsedSnapReply;
+                const nextTitle = typeof snap.title === "string" && snap.title.trim() !== ""
+                    ? snap.title.trim()
+                    : cur?.title;
+                const nextPersona = typeof snap.persona === "string" && snap.persona !== ""
+                    ? snap.persona
+                    : snap.persona === null
+                        ? undefined
+                        : cur?.persona;
+                const sessions = new Map(state.sessions);
+                sessions.set(key, {
+                    workspaceId: wsId,
+                    workspaceName: wsName,
+                    projectRoot: projRoot,
+                    projectLabel: projLabel,
+                    id: snapId,
+                    name: snapName,
+                    parentSessionId,
+                    parentName,
+                    parentOrigin,
+                    kind: asSessionKind(snap.kind) ?? (parentSessionId === null ? "root" : "work"),
+                    lifecycle: "running",
+                    gates,
+                    archived: false,
+                    ...(nextOpening !== undefined ? { opening: nextOpening } : {}),
+                    ...(nextTitle !== undefined ? { title: nextTitle } : {}),
+                    ...(nextPersona !== undefined ? { persona: nextPersona } : {}),
+                    reply: nextReply,
+                });
+                const nextOmitted = !cur && state.omitted > 0 ? state.omitted - 1 : state.omitted;
+                const address = formatSessionAddress(wsName, snapName);
+                return {
+                    state: {
+                        ...state,
+                        lastEventId: nextLastId,
+                        omitted: nextOmitted,
+                        sessions,
+                    },
+                    changed: true,
+                    resyncRequired: false,
+                    cues: [{
+                        kind: "activity",
+                        timestamp,
+                        workspaceId: wsId,
+                        sessionId: snapId,
+                        address,
+                        source: "loop/started",
+                        ...(incomingOpening !== undefined ? { detail: incomingOpening } : {}),
+                    }],
+                };
+            }
+
+            if (!cur) return unchanged(state.omitted > 0);
+            const lifecycle = event === "loop/parked" ? "parked" : "running";
             const nextOpening = cur.opening ?? incomingOpening;
             const sessions = new Map(state.sessions);
             const changed = cur.lifecycle !== lifecycle || cur.opening !== nextOpening;

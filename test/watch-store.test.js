@@ -306,4 +306,35 @@ test("{§xr-watch-plane} projectActiveOverview retains active unreplied sessions
         data: { sessionId: 999, loopId: 9, loopSeq: 1 },
     });
     assert.equal(wokenUnknown.resyncRequired, true);
+
+    const wokenMaterialized = reduceWatchEnvelope(hydrated, {
+        id: 22,
+        event: "loop/started",
+        timestamp: 2100,
+        workspaceId: 1,
+        sessionId: 999,
+        data: {
+            sessionId: 999,
+            loopId: 9,
+            loopSeq: 1,
+            opening: "Resume omitted session",
+            session: {
+                workspaceId: 1,
+                id: 999,
+                name: "woken-historical",
+                parentSessionId: null,
+                parentName: null,
+                parentOrigin: null,
+                kind: "root",
+                lifecycle: "running",
+                gates: 0,
+                reply: { id: 10, coordinate: "1/1/1", completion: 200, at: 500, excerpt: "earlier", continued: false },
+            },
+        },
+    });
+    assert.equal(wokenMaterialized.resyncRequired, false);
+    assert.equal(wokenMaterialized.changed, true);
+    assert.equal(wokenMaterialized.state.omitted, 2);
+    assert.equal(wokenMaterialized.state.sessions.get("1:999")?.name, "woken-historical");
+    assert.equal(wokenMaterialized.cues[0]?.address, "office#woken-historical");
 });
