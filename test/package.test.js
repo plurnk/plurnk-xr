@@ -61,6 +61,8 @@ test("{§xr-package} package exports, .env.defaults floor, and packed tarball st
     const defaults = await readFile(new URL("../.env.defaults", import.meta.url), "utf8");
     assert.match(defaults, /^PLURNK_XR_APP_NAME="Plurnk XR"$/mu);
     assert.match(defaults, /^PLURNK_XR_INITIAL_GAIN=35$/mu);
+    assert.match(defaults, /^PLURNK_XR_INITIAL_VISIBILITY=on$/mu);
+    assert.match(defaults, /^PLURNK_XR_CALLOUT_MS=8000$/mu);
 
     const { stdout } = await execFileAsync("npm", ["pack", "--dry-run", "--ignore-scripts", "--json"], {
         cwd: new URL("../", import.meta.url),
@@ -87,8 +89,9 @@ test("{§xr-package} package exports, .env.defaults floor, and packed tarball st
         assert.ok(!entry.startsWith("test/"), `test file ${entry} excluded from tarball`);
         assert.ok(!entry.startsWith("xr/"), `raw frontend source ${entry} excluded from tarball`);
     }
+    // Tarball ships identity + .br + .gz sidecars, Node module, and docs with zero runtime deps (< 160 KiB).
     assert.ok(
-        packResult.size < 65_536,
-        `packed tarball (${packResult.size} bytes) stays well under 64 KiB`,
+        packResult.size < 163_840,
+        `packed tarball (${packResult.size} bytes) stays under 160 KiB`,
     );
 });

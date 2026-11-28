@@ -7,7 +7,9 @@ import {
     privateHeaders,
     privateHeadersFor,
     readAppName,
+    readCalloutMs,
     readInitialGain,
+    readInitialVisibility,
     redirect,
     RequestError,
     resolveIssuerOrigin,
@@ -21,6 +23,8 @@ import { readAsset, readAssetBytes, sendAsset } from "./static-assets.js";
  * @typedef {{
  *   readonly appName: string | null,
  *   readonly initialGain: number | null,
+ *   readonly initialVisibility: "on" | "passive" | "off" | null,
+ *   readonly calloutMs: number | null,
  *   readonly notificationsUrl: string | null,
  * }} DocumentKnobs
  */
@@ -37,7 +41,7 @@ function productionAssets() {
     /** @type {{ documents: Documents, resources: ReadonlyMap<string, LoadedAsset> } | null} */
     let loaded = null;
     return {
-        async start({ appName, initialGain, notificationsUrl }) {
+        async start({ appName, initialGain, initialVisibility, calloutMs, notificationsUrl }) {
             /** @type {import("./static-assets.js").AssetEntry[]} */
             const inventory = JSON.parse(await readFile(new URL("../dist/assets.json", import.meta.url), "utf8"));
             const resources = new Map(await Promise.all(inventory.map(async ([pathname, file, mediaType, encoded]) => /** @type {const} */ ([
@@ -54,7 +58,13 @@ function productionAssets() {
             if (!stylesheetAsset || stylesheetAsset.mediaType !== "text/css") {
                 throw new Error("The XR stylesheet is absent from the asset inventory.");
             }
-            const documents = new Documents(rootHtml, { appName, initialGain, notificationsUrl });
+            const documents = new Documents(rootHtml, {
+                appName,
+                initialGain,
+                initialVisibility,
+                calloutMs,
+                notificationsUrl,
+            });
             loaded = { documents, resources };
         },
         async snapshot() {
@@ -84,6 +94,8 @@ export default function createModule(assets = productionAssets()) {
 
     const appName = contain(() => readAppName());
     const initialGain = contain(() => readInitialGain());
+    const initialVisibility = contain(() => readInitialVisibility());
+    const calloutMs = contain(() => readCalloutMs());
     const endpoint = contain(() => parseNotificationsEndpoint(process.env.PLURNK_ACP_URL));
 
     let stopped = false;
@@ -99,6 +111,8 @@ export default function createModule(assets = productionAssets()) {
             await assets.start({
                 appName,
                 initialGain,
+                initialVisibility,
+                calloutMs,
                 notificationsUrl: endpoint?.notificationsUrl ?? null,
             });
 
@@ -133,7 +147,13 @@ export default function createModule(assets = productionAssets()) {
 
                     const resolvedPath = indexDocument(pathname);
                     if (resolvedPath === "/xr/index.html") {
-                        if (appName === null || initialGain === null || endpoint === null) {
+                        if (
+                            appName === null
+                            || initialGain === null
+                            || initialVisibility === null
+                            || calloutMs === null
+                            || endpoint === null
+                        ) {
                             throw new RequestError(
                                 503,
                                 "The XR surface is unavailable because its configuration is invalid.",

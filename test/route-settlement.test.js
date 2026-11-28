@@ -39,6 +39,8 @@ test("{§xr-route-settlement} stop refuses new requests with 503 Problem JSON wh
                 documents: new Documents(MINIMAL_HTML, {
                     appName: "Plurnk XR",
                     initialGain: 35,
+                    initialVisibility: "on",
+                    calloutMs: 8000,
                     notificationsUrl: "/notifications",
                 }),
                 resources: new Map(),
