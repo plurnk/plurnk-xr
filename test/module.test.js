@@ -118,11 +118,28 @@ test("{§xr-host} {§xr-assets} {§xr-launch-shell} {§xr-browser-security} /xr 
             assert.match(html, /data-xr-version="0\.1\.0"/u);
             assert.match(html, /<body[^>]*\bdata-gain="35"/u);
             assert.match(html, /<body[^>]*\bdata-visibility="on"/u);
-            assert.match(html, /<span data-text="gain">35<\/span>/u);
-            assert.match(html, /<canvas id="xr-peripheral-canvas"/u);
+            assert.match(html, /id="xr-mascot"/u);
+            assert.match(html, /data-xr-mode="immersive-vr"/u);
+            assert.match(html, /data-xr-mode="immersive-ar"/u);
             assert.doesNotMatch(html, /<script(?![^>]*\bsrc=)/iu);
             assert.doesNotMatch(html, /\bstyle=/iu);
         }
+
+        const mascotRes = await fetch(`${host.origin}/xr/icons/plurnk-3d.svg`);
+        assert.equal(mascotRes.status, 200);
+        assert.equal(mascotRes.headers.get("content-type"), "image/svg+xml");
+        const mascotSvg = await mascotRes.text();
+        assert.match(mascotSvg, /#FF2638/iu);
+        assert.match(mascotSvg, /#00C8FF/iu);
+        assert.doesNotMatch(mascotSvg, /\bstyle=/iu);
+
+        const notoNoticeRes = await fetch(`${host.origin}/xr/icons/NOTO-NOTICE.txt`);
+        assert.equal(notoNoticeRes.status, 200);
+        assert.match(await notoNoticeRes.text(), /Apache License, Version 2\.0/u);
+
+        const apacheRes = await fetch(`${host.origin}/xr/icons/APACHE-2.0.txt`);
+        assert.equal(apacheRes.status, 200);
+        assert.match(await apacheRes.text(), /Apache License/u);
 
         const licenseRes = await fetch(`${host.origin}/xr/vendor/OTM-LICENSE.txt`);
         assert.equal(licenseRes.status, 200);
@@ -212,14 +229,11 @@ test("{§xr-configuration} {§xr-browser-security} custom knobs, external ACP/is
             assert.match(csp, /connect-src 'self' https:\/\/acp\.example:8443 https:\/\/auth\.example/u);
             const html = await res.text();
             assert.match(html, /<title>Focus &lt;XR&gt;<\/title>/u);
-            assert.match(html, /<h1 data-app-title(?:="")?>Focus &lt;XR&gt;<\/h1>/u);
+            assert.match(html, /data-app-name="Focus &lt;XR&gt;"/u);
             assert.match(html, /data-notifications-url="https:\/\/acp\.example:8443\/notifications"/u);
             assert.match(html, /data-callout-ms="12000"/u);
             assert.match(html, /<body[^>]*\bdata-gain="72"/u);
             assert.match(html, /<body[^>]*\bdata-visibility="passive"/u);
-            assert.match(html, /data-visibility-option="passive"[^>]*aria-pressed="true"/u);
-            assert.match(html, /<span data-text="gain">72<\/span>/u);
-            assert.match(html, /id="xr-gain"[^>]*value="72"/u);
 
             const sameHostRes = await fetch(`${host.origin}/xr/`, {
                 headers: { "x-forwarded-host": "auth.example" },

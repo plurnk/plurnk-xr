@@ -3,27 +3,27 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { setupDOM } from "on_the_money/test";
 import { bootLaunchShell } from "../xr/app.js";
-import { probeXrPosture } from "../xr/engine/posture.js";
+import { probeXrCapabilities, probeXrPosture } from "../xr/engine/posture.js";
 import { createWatchState, reduceWatchEnvelope } from "../xr/engine/watch-store.js";
 
 const SOURCE_HTML = await readFile(new URL("../xr/index.html", import.meta.url), "utf8");
 const BODY_MATCH = /<body\b[^>]*>([\s\S]*)<\/body>/iu.exec(SOURCE_HTML);
 
-test("{§xr-browser-security} {§xr-launch-shell} probeXrPosture enforces Secure Context and cascades immersive-ar -> immersive-vr -> 2d", async () => {
-    assert.equal(
-        await probeXrPosture({
+test("{§xr-browser-security} {§xr-launch-shell} probeXrCapabilities enforces Secure Context and probes immersive-vr and immersive-ar independently", async () => {
+    assert.deepEqual(
+        await probeXrCapabilities({
             isSecureContext: false,
             xr: { isSessionSupported: async () => true },
         }),
-        "2d-insecure",
+        { posture: "2d-insecure", vrSupported: false, arSupported: false },
     );
 
-    assert.equal(
-        await probeXrPosture({
+    assert.deepEqual(
+        await probeXrCapabilities({
             isSecureContext: true,
-            xr: { isSessionSupported: async (mode) => mode === "immersive-ar" },
+            xr: { isSessionSupported: async () => true },
         }),
-        "immersive-ar",
+        { posture: "immersive-ar", vrSupported: true, arSupported: true },
     );
 
     assert.equal(
@@ -43,44 +43,110 @@ test("{§xr-browser-security} {§xr-launch-shell} probeXrPosture enforces Secure
     );
 });
 
-test("{§xr-launch-shell} bootLaunchShell projects posture, visibility, audio preferences, and live open-gate reconciliation", async () => {
+test("{§xr-launch-shell} {§xr-spatial-audio} minimalist 2D airlock enables VR/AR buttons per capability and unlocks audio on entry", async () => {
     assert.ok(BODY_MATCH, "xr/index.html contains a <body>");
     const dom = /** @type {{ document: Document, window: Window, Event: typeof Event }} */ (
         /** @type {unknown} */ (setupDOM(BODY_MATCH[1], { url: "https://localhost:1066/xr/" }))
     );
-    const { document, window, Event: DomEvent } = dom;
+    const { document, Event: DomEvent } = dom;
     document.body.setAttribute("data-gain", "45");
-    document.body.setAttribute("data-visibility", "on");
-    const gainSpan = document.querySelector('[data-text="gain"]');
-    const gainInput = /** @type {HTMLInputElement} */ (document.getElementById("xr-gain"));
-    gainSpan.textContent = "45";
-    gainInput.value = "45";
+    document.body.setAttribute("data-visibility", "passive");
 
+    let audioResumed = false;
     /** @type {string[]} */
     const enteredModes = [];
+
     const shell = await bootLaunchShell({
         isSecureContext: true,
-        xr: { isSessionSupported: async (mode) => mode === "immersive-ar" },
+        xr: {
+            isSessionSupported: async () => true,
+        },
         connectWatch: false,
+        createAudioContext: () => ({
+            state: audioResumed ? "running" : "suspended",
+            currentTime: 0,
+            destination: {},
+            listener: {},
+            createGain: () => ({
+                gain: {
+                    value: 1,
+                    setValueAtTime() {},
+                    linearRampToValueAtTime() {},
+                    exponentialRampToValueAtTime() {},
+                },
+                connect() {},
+                disconnect() {},
+            }),
+            createOscillator: () => ({
+                type: "sine",
+                frequency: {
+                    value: 220,
+                    setValueAtTime() {},
+                    linearRampToValueAtTime() {},
+                    exponentialRampToValueAtTime() {},
+                },
+                onended: null,
+                connect() {},
+                disconnect() {},
+                start() {},
+                stop() {},
+            }),
+            createBiquadFilter: () => ({
+                type: "lowpass",
+                frequency: {
+                    value: 700,
+                    setValueAtTime() {},
+                    linearRampToValueAtTime() {},
+                    exponentialRampToValueAtTime() {},
+                },
+                Q: {
+                    value: 0.7,
+                    setValueAtTime() {},
+                    linearRampToValueAtTime() {},
+                    exponentialRampToValueAtTime() {},
+                },
+                connect() {},
+                disconnect() {},
+            }),
+            createPanner: () => ({
+                panningModel: "HRTF",
+                distanceModel: "inverse",
+                refDistance: 1,
+                maxDistance: 12,
+                rolloffFactor: 1,
+                coneInnerAngle: 360,
+                coneOuterAngle: 360,
+                coneOuterGain: 1,
+                connect() {},
+                disconnect() {},
+                setPosition() {},
+            }),
+            async resume() {
+                audioResumed = true;
+            },
+            async close() {},
+        }),
         onEnterXr: (mode) => enteredModes.push(mode),
     });
 
     try {
         assert.equal(shell.posture, "immersive-ar");
         assert.equal(document.body.getAttribute("data-xr-posture"), "immersive-ar");
-        assert.equal(document.body.getAttribute("data-audio-muted"), "false");
-        assert.equal(document.body.getAttribute("data-visibility"), "on");
-        assert.equal(document.body.getAttribute("data-gate-state"), "clear");
-
-        // Visibility selector updates topology + persists preference
-        const passiveBtn = document.querySelector('[data-visibility-option="passive"]');
-        passiveBtn.dispatchEvent(new DomEvent("click", { bubbles: true }));
         assert.equal(document.body.getAttribute("data-visibility"), "passive");
-        assert.equal(passiveBtn.getAttribute("aria-pressed"), "true");
+        assert.equal(shell.audio.gain, 0.45);
         assert.equal(shell.topology.visibilityMode, "passive");
-        assert.equal(window.localStorage.getItem("plurnk-xr:visibility"), "passive");
 
-        // Hydrate a Watch snapshot with an open proposal gate and verify 2D reconciliation
+        // Mascot + [Enter VR] + [Enter AR] buttons are present and both enabled when headset supports both
+        const mascot = document.getElementById("xr-mascot");
+        assert.ok(mascot);
+        assert.match(mascot.getAttribute("src") ?? "", /plurnk-3d\.svg$/u);
+
+        const vrBtn = /** @type {HTMLButtonElement} */ (document.querySelector('[data-xr-mode="immersive-vr"]'));
+        const arBtn = /** @type {HTMLButtonElement} */ (document.querySelector('[data-xr-mode="immersive-ar"]'));
+        assert.equal(vrBtn.disabled, false);
+        assert.equal(arBtn.disabled, false);
+
+        // Hydrate a Watch snapshot and ensure world projection streams cleanly into topology + audio
         const snapOutcome = reduceWatchEnvelope(createWatchState(), {
             id: 10,
             event: "notifications/snapshot",
@@ -104,53 +170,21 @@ test("{§xr-launch-shell} bootLaunchShell projects posture, visibility, audio pr
                     gates: 1,
                     reply: null,
                 }],
-                proposals: [{
-                    logEntryId: 99,
-                    sessionId: 7,
-                    session: "session2",
-                    loopId: 1,
-                    turnId: 1,
-                    coordinate: "1/1/1",
-                    op: "sh",
-                    target: { scheme: "sh", authority: null, pathname: null },
-                    body: "git push",
-                    attrs: {},
-                    owner: "client",
-                    disposition: { decision: "review" },
-                    subject: { type: "command", command: "git push origin main", cwd: "/repo" },
-                }],
+                proposals: [],
                 interactions: [],
                 omitted: 0,
             },
         });
-        shell.applyEnvelope(snapOutcome);
-        assert.equal(document.body.getAttribute("data-gate-state"), "pending");
-        assert.equal(document.querySelector('[data-text="workspace-count"]').textContent, "1");
-        assert.equal(document.querySelector('[data-text="active-count"]').textContent, "1");
-        assert.equal(document.querySelector('[data-text="gate-count"]').textContent, "1");
-        const gateRows = document.querySelectorAll("#xr-gate-list > li");
-        assert.equal(gateRows.length, 1);
-        assert.equal(gateRows[0].querySelector('[data-text="gate-address"]').textContent, "plurnk-xr#session2");
-        assert.equal(gateRows[0].querySelector('[data-text="gate-summary"]').textContent, "sh: git push origin main");
+        const frame = shell.applyEnvelope(snapOutcome);
+        assert.equal(frame.counts.workspaces, 1);
+        assert.equal(frame.counts.activeSessions, 1);
 
-        gainInput.value = "80";
-        gainInput.dispatchEvent(new DomEvent("input", { bubbles: true }));
-        assert.equal(gainSpan.textContent, "80");
-        assert.equal(window.localStorage.getItem("plurnk-xr:gain"), "80");
+        vrBtn.dispatchEvent(new DomEvent("click", { bubbles: true }));
+        arBtn.dispatchEvent(new DomEvent("click", { bubbles: true }));
+        await new Promise((resolve) => setTimeout(resolve, 0));
 
-        const audioToggle = document.getElementById("xr-audio-toggle");
-        audioToggle.dispatchEvent(new DomEvent("click", { bubbles: true }));
-        assert.equal(audioToggle.getAttribute("aria-pressed"), "true");
-        assert.equal(document.body.getAttribute("data-audio-muted"), "false");
-
-        audioToggle.dispatchEvent(new DomEvent("click", { bubbles: true }));
-        assert.equal(audioToggle.getAttribute("aria-pressed"), "false");
-        assert.equal(document.body.getAttribute("data-audio-muted"), "true");
-        assert.equal(window.localStorage.getItem("plurnk-xr:audio-muted"), "true");
-
-        const arButton = document.querySelector('[data-xr-entry="immersive-ar"]');
-        arButton.dispatchEvent(new DomEvent("click", { bubbles: true }));
-        assert.deepEqual(enteredModes, ["immersive-ar"]);
+        assert.equal(audioResumed, true, "clicking Enter VR/AR unlocks AudioContext in the user gesture");
+        assert.deepEqual(enteredModes, ["immersive-vr", "immersive-ar"]);
     } finally {
         shell.dispose();
     }

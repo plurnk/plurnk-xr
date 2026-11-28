@@ -1,0 +1,9 @@
+Plurnk XR hamster artwork is derived from Google Noto Emoji.
+Copyright 2013 Google, Inc. All Rights Reserved.
+Licensed under the Apache License, Version 2.0; see APACHE-2.0.txt.
+
+Source: https://github.com/googlefonts/noto-emoji/blob/v2.051/svg/emoji_u1f439.svg
+License: https://github.com/googlefonts/noto-emoji/blob/v2.051/svg/LICENSE
+
+Modifications: added retro red/cyan 3D anaglyph glasses and a green bow, replaced inline styles with SVG presentation attributes, and updated the SVG title.
+No Google endorsement is implied.

@@ -8,39 +8,15 @@
         --otm-primary-hover-background: #106d00;
         --otm-primary-focus: rgb(20 136 0 / 50%);
         --otm-primary-inverse: #fff;
-        --xr-warning-border: light-dark(#9a3412, #f59e0b);
-        --xr-warning-surface: color-mix(in srgb, var(--xr-warning-border) 12%, var(--otm-card-background-color));
     }
 
-    #xr-posture-badges,
-    #xr-connection-badges {
-        padding: 0.25rem 0.65rem;
-        border: 1px solid var(--otm-muted-border-color);
-        border-radius: 999px;
-        font-size: 0.75rem;
-        white-space: nowrap;
+    #xr-mascot {
+        filter: drop-shadow(0 0.5rem 1.25rem rgb(0 0 0 / 22%));
+        transition: transform 180ms ease, opacity 180ms ease;
     }
 
-    #xr-insecure-notice,
-    #xr-auth-notice {
-        padding: 0.75rem 1rem;
-        border-inline-start: 3px solid var(--xr-warning-border);
-        border-radius: 0.25rem;
-        background-color: var(--xr-warning-surface);
-        font-size: 0.85rem;
-    }
-
-    #xr-counts,
-    #xr-gates-clear {
+    #xr-airlock-note {
         color: var(--otm-muted-color);
-        font-size: 0.85rem;
-    }
-
-    #xr-gate-list > li {
-        padding: 0.5rem 0.75rem;
-        border-inline-start: 3px solid var(--xr-warning-border);
-        border-radius: 0.25rem;
-        background-color: var(--xr-warning-surface);
-        font-size: 0.85rem;
+        font-size: 0.82rem;
     }
 }
