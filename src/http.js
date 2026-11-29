@@ -76,15 +76,15 @@ export class RequestError extends Error {
 export const DEFAULT_NOTIFICATIONS_URL = "/notifications";
 
 /**
- * {§xr-configuration} Read and validate `PLURNK_XR_APP_NAME` from the assembled environment floor.
+ * {§xr-configuration} Read and validate `PLURNK_XR_APP_NAME` (`1`–`80` chars, matching `HttpModuleSurface.label`).
  * @returns {string}
  */
 export function readAppName() {
     const raw = Knob.text("PLURNK_XR_APP_NAME").trim();
-    if (raw === "" || raw.length > 100 || /\p{Cc}/u.test(raw)) {
+    if (raw === "" || raw.length > 80 || /\p{Cc}/u.test(raw)) {
         throw new ConfigurationError(
             "PLURNK_XR_APP_NAME",
-            "must be 1–100 characters without control characters",
+            "must be 1–80 characters without control characters",
         );
     }
     return raw;

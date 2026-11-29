@@ -18,6 +18,10 @@
     "publishConfig": {
         "access": "public"
     },
+    "plurnk": {
+        "kind": "module",
+        "export": "./module"
+    },
     "exports": {
         "./module": {
             "types": "./types/module.d.ts",
@@ -44,7 +48,7 @@
     },
     "peerDependencies": {
         "@plurnk/plurnk-contracts": "^11.0.0",
-        "@plurnk/plurnk-modules": "^5.0.0"
+        "@plurnk/plurnk-modules": "^5.2.0"
     },
     "devDependencies": {
         "@eslint/js": "10.0.1",

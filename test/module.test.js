@@ -78,6 +78,7 @@ async function withEnv(overrides, fn) {
 test("{§xr-host} {§xr-assets} {§xr-launch-shell} {§xr-browser-security} /xr redirects to /xr/, coexists with /, and serves the OTM launch shell", async () => {
     const xrModule = createModule();
     assert.deepEqual(xrModule.mounts, ["/xr"]);
+    assert.deepEqual(xrModule.surfaces, [{ id: "xr", path: "/xr/", label: "Plurnk XR", glyph: "🥽" }]);
     assert.deepEqual(xrModule.contained, []);
 
     const host = await startMountedServer(xrModule);
@@ -253,6 +254,7 @@ test("{§xr-configuration} {§xr-browser-security} custom knobs, external ACP/is
         PLURNK_ACP_URL: "ftp://invalid.example/acp",
     }, async () => {
         const xrModule = createModule();
+        assert.deepEqual(xrModule.surfaces, []);
         assert.deepEqual(
             xrModule.contained?.map((entry) => entry.key),
             [

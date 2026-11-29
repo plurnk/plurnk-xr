@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { test } from "node:test";
 import { setupDOM } from "on_the_money/test";
-import { OIDC_GRANT_KEY } from "../xr/auth.js";
+import {
+    beginSignInHandoff,
+    OIDC_GRANT_KEY,
+    OIDC_PKCE_KEY,
+    resolveWatchHeaders,
+} from "../xr/auth.js";
 import { connectWatchPlane } from "../xr/watch-client.js";
 
 test("{§xr-watch-plane} connectWatchPlane streams snapshot + deltas, attaches/refreshes OIDC Bearer tokens, and fails closed on 401", async () => {
@@ -159,6 +164,98 @@ test("{§xr-watch-plane} connectWatchPlane streams snapshot + deltas, attaches/r
         assert.ok(unauthStates.includes("signed-out"));
     } finally {
         unauthClient.dispose();
+        await new Promise((resolve) => server.close(() => resolve(undefined)));
+    }
+});
+
+test("{§xr-watch-plane} Web Locks refresh adopts sibling-tab rotated grants and beginSignInHandoff discovers PKCE returnTo /xr/", async () => {
+    let tokenPostCount = 0;
+    const server = createServer((req, res) => {
+        if (req.url === "/oauth/token" && req.method === "POST") {
+            tokenPostCount += 1;
+            res.writeHead(200, { "content-type": "application/json" });
+            res.end(JSON.stringify({ access_token: "opaque-token", id_token: "a.b.c", expires_in: 600 }));
+            return;
+        }
+        if (req.url === "/.well-known/oauth-protected-resource") {
+            const host = req.headers.host ?? "127.0.0.1";
+            res.writeHead(200, { "content-type": "application/json" });
+            res.end(JSON.stringify({
+                resource: `http://${host}`,
+                authorization_servers: [`http://${host}/issuer`],
+                client_id: "plurnk-web",
+            }));
+            return;
+        }
+        if (req.url === "/.well-known/oauth-authorization-server/issuer") {
+            const host = req.headers.host ?? "127.0.0.1";
+            res.writeHead(200, { "content-type": "application/json" });
+            res.end(JSON.stringify({
+                issuer: `http://${host}/issuer`,
+                authorization_endpoint: `http://${host}/issuer/authorize`,
+                token_endpoint: `http://${host}/oauth/token`,
+                code_challenge_methods_supported: ["S256"],
+            }));
+            return;
+        }
+        res.writeHead(404);
+        res.end();
+    });
+
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(undefined)));
+    const addr = server.address();
+    assert.ok(addr && typeof addr === "object");
+    const origin = `http://127.0.0.1:${addr.port}`;
+
+    try {
+        const { window } = setupDOM("<div></div>", { url: `${origin}/xr/` });
+        // Simulate another tab (`plurnk-web`) rotating the grant while `/xr/` waits on navigator.locks
+        window.localStorage.setItem(OIDC_GRANT_KEY, JSON.stringify({
+            acpOrigin: origin,
+            clientId: "plurnk-web",
+            tokenEndpoint: `${origin}/oauth/token`,
+            accessToken: "stale-jwt",
+            refreshToken: "stale-refresh",
+            expiresAt: Date.now() - 5_000,
+        }));
+        Object.defineProperty(globalThis.navigator, "locks", {
+            configurable: true,
+            value: {
+                /** @template T @param {string} name @param {() => Promise<T>} fn */
+                async request(name, fn) {
+                    assert.equal(name, `plurnk:oauth:refresh:${origin}`);
+                    window.localStorage.setItem(OIDC_GRANT_KEY, JSON.stringify({
+                        acpOrigin: origin,
+                        clientId: "plurnk-web",
+                        tokenEndpoint: `${origin}/oauth/token`,
+                        accessToken: "rotated-by-web-tab",
+                        refreshToken: "rotated-refresh",
+                        expiresAt: Date.now() + 60_000,
+                    }));
+                    return await fn();
+                },
+            },
+        });
+
+        const headers = await resolveWatchHeaders(`${origin}/notifications`);
+        assert.equal(headers.Authorization, "Bearer rotated-by-web-tab");
+        assert.equal(tokenPostCount, 0, "adopts sibling tab's rotated grant inside Web Lock without re-posting");
+
+        // Verify PKCE S256 sign-in discovery sets returnTo="/xr/" and navigates to /issuer/authorize
+        /** @type {string[]} */
+        const navigations = [];
+        const targetUrl = await beginSignInHandoff(`${origin}/notifications`, {
+            returnTo: "/xr/",
+            navigate: (url) => navigations.push(url),
+        });
+        assert.match(targetUrl, /\/issuer\/authorize\?/u);
+        assert.match(targetUrl, /code_challenge_method=S256/u);
+        assert.equal(navigations.length, 1);
+
+        const savedPkce = JSON.parse(window.sessionStorage.getItem(OIDC_PKCE_KEY) ?? "null");
+        assert.equal(savedPkce?.returnTo, "/xr/");
+        assert.equal(savedPkce?.redirectUri, `${origin}/auth/callback`);
+    } finally {
         await new Promise((resolve) => server.close(() => resolve(undefined)));
     }
 });

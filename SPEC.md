@@ -3,16 +3,19 @@
 ## §xr-host Hosting and `/xr` mount
 
 `@plurnk/plurnk-xr` is an independently packaged optional Plurnk daemon module
-designed for inclusion in `@plurnk/plurnk-service` `optionalDependencies`.
+designed for inclusion in `@plurnk/plurnk-service` `optionalDependencies` and
+dynamic discovery via `"plurnk": { "kind": "module", "export": "./module" }`.
 `@plurnk/plurnk-xr/module` exports a zero-argument `DaemonModule` factory that
-claims `mounts: ["/xr"]` and registers `/xr` on the daemon's existing HTTP
-listener at `start()`. It owns no listener, process, database, or session
-lifecycle.
+claims `mounts: ["/xr"]`, advertises `surfaces: [{ id: "xr", path: "/xr/", label, glyph: "🥽" }]`
+when configuration is valid (so `/acp` `initialize` projects `_meta.plurnk.surfaces`
+for header launchers in `@plurnk/plurnk-web`), and registers `/xr` on the daemon's
+existing HTTP listener at `start()`. It owns no listener, process, database, or
+session lifecycle.
 
 | Installation | Behavior |
 | :--- | :--- |
-| `@plurnk/plurnk-xr` composed | Claims and serves `/xr` and `/xr/*` while leaving `/` (`@plurnk/plurnk-web`), `/acp`, `/mcp`, and `/notifications` untouched. |
-| Omitted (`npm install --omit=optional`) | Absent from daemon composition; `/xr` remains unclaimed. |
+| `@plurnk/plurnk-xr` composed | Discovered via `plurnk.kind === "module"`, claims `/xr` and `/xr/*`, and advertises `surfaces[0]` while leaving `/` (`@plurnk/plurnk-web`), `/acp`, `/mcp`, and `/notifications` untouched. |
+| Omitted (`npm install --omit=optional`) | Absent from daemon composition; `/xr` remains unclaimed and absent from `_meta.plurnk.surfaces`. |
 
 ## §xr-route-settlement Shutdown admission and route settlement
 
@@ -26,7 +29,7 @@ lifecycle.
 
 | Knob | Owner | Contract |
 | :--- | :--- | :--- |
-| `PLURNK_XR_APP_NAME` | `.env.defaults` | Trimmed non-empty string (`1`–`100` characters, no Unicode control characters) stamped on `<title>` and `<html data-app-name>`. |
+| `PLURNK_XR_APP_NAME` | `.env.defaults` | Trimmed non-empty string (`1`–`80` characters, no Unicode control characters) stamped on `<title>`, `<html data-app-name>`, and `surfaces[0].label`. |
 | `PLURNK_XR_INITIAL_GAIN` | `.env.defaults` | Integer percentage `0`–`100` read through `@plurnk/plurnk-meta` `Knob.integer` with no inline fallback, stamped on `<body data-gain>` to initialize Web Audio master gain (`0.0`–`1.0`). |
 | `PLURNK_XR_INITIAL_VISIBILITY` | `.env.defaults` | Case-insensitive enum `on \| passive \| off` read through `Knob.text`, stamped on `<body data-visibility>` and selecting the initial constellation visibility posture when no persisted preference exists. |
 | `PLURNK_XR_CALLOUT_MS` | `.env.defaults` | Integer duration `1000`–`60000` milliseconds read through `Knob.integer`, stamped on `<html data-callout-ms>` to bound transient reply/termination callout lifetime while open review gates remain pinned. |
@@ -92,7 +95,7 @@ disabled, and reveals the HTTPS / `localhost` guidance via `@layer state` CSS.
 
 | Aspect | Contract |
 | :--- | :--- |
-| Transport & auth (`xr/watch-client.js`, `xr/auth.js`) | Streams all 21 Watch Plane event types via `on_the_money/live` `sse()` (`fetch`-SSE mode with `Last-Event-ID` replay). Loopback and BFF cookie deployments send `{}` extra headers (`same-origin` credentials); when `localStorage["plurnk_oidc_grant"]` holds a grant matching the notifications origin, attaches `Authorization: Bearer <accessToken>` (refreshing via `refresh_token` before expiry and reacting to cross-tab `storage` events). Unrecoverable `401`/`403` responses stop retrying and transition `connection` to `signed-out`. |
+| Transport & auth (`xr/watch-client.js`, `xr/auth.js`) | Streams all 21 Watch Plane event types via `on_the_money/live` `sse()` (`fetch`-SSE mode with `Last-Event-ID` replay). Loopback and BFF cookie deployments send `{}` extra headers (`same-origin` credentials); when `localStorage["plurnk_oidc_grant"]` holds a grant matching the notifications origin, attaches `Authorization: Bearer <accessToken>`, coordinates `refresh_token` exchanges across sibling tabs (`/`, `/xr/`) via Web Locks (`plurnk:oauth:refresh:<origin>`) and `BroadcastChannel("plurnk_oidc_grant")` + `storage` events, and offers PKCE S256 sign-in handoff (`/.well-known/oauth-protected-resource` -> `/auth/callback` with `returnTo: "/xr/"`, falling back to `/`) when `signed-out`. |
 | Homomorphic level state (`xr/engine/watch-store.js`) | `notifications/snapshot` hydrates non-archived workspaces, `origin === "model"` sessions (`root`, `work`, `fork`), and open review gates (`ProposalProjection` with `disposition.decision === "review"`, `ClientInteractionProjection`) with canonical `<workspace>#<session>` addresses and concise single-line summaries (`subject.command` / `subject.title` / `request.message`). Active lifecycles (`running`, `queued`, `parked`) are always retained alongside `gates > 0`; `loop/started` materializes embedded `data.session` snapshots in place when a previously omitted session wakes, falling back to `resyncRequired` only when an unknown session delta arrives without `data.session` while `state.omitted > 0`. |
 | Edge salience cues (`SalienceCue[]`) | `notifications/snapshot` emits `cues: []` so historical sessions never trigger arrival chimes or toasts on connect. Live deltas emit typed cues: `activity` (`loop/started`, `stream/concluded`), `gate-opened` (`loop/proposal` review, `loop/interaction`), `gate-settled` (`loop/gate-settled`), `replied` (`session/replied`), `terminated` (`loop/parked`, `loop/terminated`), and `notice` (`notice/event`). |
 
