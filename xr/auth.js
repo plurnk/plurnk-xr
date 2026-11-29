@@ -1,13 +1,19 @@
 import { on } from "on_the_money";
 
 /**
- * {§xr-watch-plane} Reuse daemon authentication postures on `GET /notifications`
- * (loopback `{}`, BFF `same-origin` cookies, and shared same-origin `plurnk_oidc_grant`
- * Bearer tokens with silent `refresh_token` renewal) without hosting a second login flow.
+ * {§xr-watch-plane} Origin-wide zero-second-login authentication coordinator for `GET /notifications`,
+ * compatible with loopback `{}`, OAuth 2.1 BFF `same-origin` cookies, and `@plurnk/plurnk-contracts/oauth`
+ * (`localStorage["plurnk_oidc_grant"]`, `sessionStorage["plurnk_oidc_pkce"]`, Web Locks
+ * `plurnk:oauth:refresh:<origin>` cross-tab single-flight refresh, and `BroadcastChannel("plurnk_oidc_grant")`).
  */
 
 export const OIDC_GRANT_KEY = "plurnk_oidc_grant";
-const EXPIRY_MARGIN_MS = 5_000;
+export const OIDC_PKCE_KEY = "plurnk_oidc_pkce";
+export const OIDC_REFRESH_LOCK_PREFIX = "plurnk:oauth:refresh:";
+
+const EXPIRY_MARGIN_MS = 1_000;
+const PUBLIC_CLIENT_ID = "plurnk-web";
+const PUBLIC_SCOPES = Object.freeze(["openid", "profile", "email"]);
 
 /**
  * @typedef {{
@@ -21,19 +27,145 @@ const EXPIRY_MARGIN_MS = 5_000;
  * }} StoredOidcGrant
  */
 
+/** @type {Set<() => void>} */
+const grantListeners = new Set();
 /** @type {Map<string, Promise<StoredOidcGrant | null>>} */
-const refreshByOrigin = new Map();
+const refreshInFlight = new Map();
+/** @type {BroadcastChannel | null} */
+let grantChannel = null;
+let storageSubscribed = false;
 
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
 const isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** @returns {Storage | null} */
-function getLocalStorage() {
+/**
+ * @param {"localStorage" | "sessionStorage"} target
+ * @returns {Storage | null}
+ */
+function getStorage(target) {
     try {
-        return typeof window !== "undefined" ? (window.localStorage ?? null) : null;
+        return typeof window !== "undefined" ? (window[target] ?? null) : null;
     } catch {
         return null;
     }
+}
+
+function ensureGrantChannel() {
+    if (grantChannel !== null) return grantChannel;
+    if (typeof window === "undefined" || typeof BroadcastChannel !== "function") return null;
+    try {
+        const channel = new BroadcastChannel(OIDC_GRANT_KEY);
+        if ("unref" in channel && typeof channel.unref === "function") {
+            channel.unref();
+        }
+        on.target(channel, "message", () => {
+            notifyGrantListeners(false);
+        });
+        grantChannel = channel;
+    } catch {
+        grantChannel = null;
+    }
+    return grantChannel;
+}
+
+function ensureWindowStorageListener() {
+    if (storageSubscribed || typeof window === "undefined" || typeof window.addEventListener !== "function") {
+        return;
+    }
+    storageSubscribed = true;
+    on.target(window, "storage", (event) => {
+        const key = /** @type {{ key?: string | null }} */ (event).key;
+        if (key === undefined || key === null || key === OIDC_GRANT_KEY) {
+            notifyGrantListeners(false);
+        }
+    });
+}
+
+/** @param {boolean} broadcast */
+function notifyGrantListeners(broadcast) {
+    if (broadcast) {
+        const channel = ensureGrantChannel();
+        try {
+            channel?.postMessage("grant-changed");
+        } catch {
+            // Ignore BroadcastChannel delivery errors.
+        }
+    }
+    for (const listener of grantListeners) listener();
+}
+
+/**
+ * @returns {{ request: <T>(name: string, callback: () => Promise<T>) => Promise<T> } | null}
+ */
+function resolveRefreshLocks() {
+    try {
+        const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
+        return isRecord(locks) && typeof locks.request === "function"
+            ? /** @type {{ request: <T>(name: string, callback: () => Promise<T>) => Promise<T> }} */ (locks)
+            : null;
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * Select the bearer token from an OAuth 2.1 / OIDC token response:
+ * prefers `access_token` when it is a 3-part JWT or `id_token` is absent, otherwise falls back to `id_token`.
+ * @param {Record<string, unknown>} payload
+ * @returns {string | null}
+ */
+export function selectOidcBearerToken(payload) {
+    const access = typeof payload.access_token === "string" && payload.access_token.trim() !== ""
+        ? payload.access_token.trim()
+        : null;
+    const idToken = typeof payload.id_token === "string" && payload.id_token.trim() !== ""
+        ? payload.id_token.trim()
+        : null;
+    if (access !== null && (access.split(".").length === 3 || idToken === null)) {
+        return access;
+    }
+    return idToken;
+}
+
+/**
+ * @param {string} accessToken
+ * @returns {number | null}
+ */
+function parseJwtExpiresAt(accessToken) {
+    const parts = accessToken.split(".");
+    if (parts.length !== 3 || parts[1] === "") return null;
+    try {
+        const normalized = parts[1].replaceAll("-", "+").replaceAll("_", "/");
+        const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
+        const binary = atob(padded);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+        const decoded = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+        if (!isRecord(decoded) || typeof decoded.exp !== "number" || !Number.isFinite(decoded.exp) || decoded.exp <= 0) {
+            return null;
+        }
+        return Math.floor(decoded.exp * 1000);
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * @param {unknown} expiresIn
+ * @param {string} accessToken
+ * @returns {number | undefined}
+ */
+function resolveTokenExpiresAt(expiresIn, accessToken) {
+    const seconds = typeof expiresIn === "number"
+        ? expiresIn
+        : typeof expiresIn === "string" && expiresIn.trim() !== ""
+            ? Number(expiresIn)
+            : Number.NaN;
+    if (Number.isFinite(seconds) && seconds > 0) {
+        return Date.now() + Math.floor(seconds * 1000);
+    }
+    const jwtExp = parseJwtExpiresAt(accessToken);
+    return jwtExp !== null ? jwtExp : undefined;
 }
 
 /**
@@ -41,7 +173,7 @@ function getLocalStorage() {
  * @returns {StoredOidcGrant | null}
  */
 export function readMatchingOidcGrant(targetOrigin) {
-    const raw = getLocalStorage()?.getItem(OIDC_GRANT_KEY) ?? null;
+    const raw = getStorage("localStorage")?.getItem(OIDC_GRANT_KEY) ?? null;
     if (raw === null) return null;
     try {
         const parsed = JSON.parse(raw);
@@ -55,31 +187,77 @@ export function readMatchingOidcGrant(targetOrigin) {
             ...(typeof parsed.clientId === "string" ? { clientId: parsed.clientId } : {}),
             ...(typeof parsed.tokenEndpoint === "string" ? { tokenEndpoint: parsed.tokenEndpoint } : {}),
             ...(typeof parsed.refreshToken === "string" ? { refreshToken: parsed.refreshToken } : {}),
-            ...(typeof parsed.expiresAt === "number" ? { expiresAt: parsed.expiresAt } : {}),
+            ...(typeof parsed.expiresAt === "number" && Number.isFinite(parsed.expiresAt)
+                ? { expiresAt: parsed.expiresAt }
+                : {}),
         };
     } catch {
         return null;
     }
 }
 
+function clearStoredOidcState() {
+    const storage = getStorage("localStorage");
+    const hadGrant = storage?.getItem(OIDC_GRANT_KEY) !== null;
+    try {
+        storage?.removeItem(OIDC_GRANT_KEY);
+        getStorage("sessionStorage")?.removeItem(OIDC_PKCE_KEY);
+    } catch {
+        // Ignore storage restrictions.
+    }
+    if (hadGrant) notifyGrantListeners(true);
+}
+
 /**
+ * @param {StoredOidcGrant} grant
+ */
+function writeStoredOidcGrant(grant) {
+    try {
+        getStorage("localStorage")?.setItem(OIDC_GRANT_KEY, JSON.stringify(grant));
+    } catch {
+        // Storage quota/privacy mode: still notify in-memory listeners.
+    }
+    notifyGrantListeners(true);
+}
+
+/**
+ * Exchange a `refresh_token` under single-flight + Web Locks (`plurnk:oauth:refresh:<origin>`)
+ * coordination so `/` (`plurnk-web`) and `/xr/` never race rotated refresh tokens.
  * @param {StoredOidcGrant} grant
  * @param {AbortSignal} [signal]
  * @returns {Promise<StoredOidcGrant | null>}
  */
 async function performRefresh(grant, signal) {
     if (!grant.refreshToken || !grant.tokenEndpoint || !grant.clientId) return null;
-    const existing = refreshByOrigin.get(grant.acpOrigin);
+    const staleRefresh = grant.refreshToken;
+    const staleAccess = grant.accessToken;
+    const origin = grant.acpOrigin;
+    const flightKey = `${origin}:${staleRefresh}`;
+    const existing = refreshInFlight.get(flightKey);
     if (existing) return await existing;
 
-    const task = (async () => {
+    const executeRefresh = async () => {
+        const latest = readMatchingOidcGrant(origin);
+        if (latest !== null) {
+            const rotated = latest.accessToken !== staleAccess || latest.refreshToken !== staleRefresh;
+            const valid = latest.expiresAt === undefined || Date.now() + EXPIRY_MARGIN_MS < latest.expiresAt;
+            if (rotated && valid) return latest;
+        }
+        if (latest === null && (getStorage("localStorage")?.getItem(OIDC_GRANT_KEY) ?? null) === null) {
+            return null;
+        }
+        const activeGrant = latest ?? grant;
+        if (!activeGrant.refreshToken || !activeGrant.tokenEndpoint || !activeGrant.clientId) {
+            return null;
+        }
+
         try {
             const body = new URLSearchParams({
                 grant_type: "refresh_token",
-                refresh_token: grant.refreshToken ?? "",
-                client_id: grant.clientId ?? "",
+                refresh_token: activeGrant.refreshToken,
+                client_id: activeGrant.clientId,
             });
-            const res = await fetch(grant.tokenEndpoint ?? "", {
+            const res = await fetch(activeGrant.tokenEndpoint, {
                 method: "POST",
                 headers: {
                     accept: "application/json",
@@ -89,36 +267,45 @@ async function performRefresh(grant, signal) {
                 cache: "no-store",
                 signal,
             });
-            if (!res.ok) return null;
-            const payload = await res.json();
-            if (!isRecord(payload) || typeof payload.access_token !== "string" || payload.access_token.trim() === "") {
+            if (!res.ok) {
+                if (res.status === 400 || res.status === 401) clearStoredOidcState();
                 return null;
             }
+            const payload = await res.json();
+            if (!isRecord(payload)) return null;
+            const accessToken = selectOidcBearerToken(payload);
+            if (accessToken === null) return null;
+            const expiresAt = resolveTokenExpiresAt(payload.expires_in, accessToken);
+            const nextRefresh = typeof payload.refresh_token === "string" && payload.refresh_token.trim() !== ""
+                ? payload.refresh_token.trim()
+                : activeGrant.refreshToken;
             /** @type {StoredOidcGrant} */
             const updated = {
-                ...grant,
-                accessToken: payload.access_token,
-                ...(typeof payload.refresh_token === "string" && payload.refresh_token !== ""
-                    ? { refreshToken: payload.refresh_token }
-                    : {}),
-                ...(typeof payload.expires_in === "number" && payload.expires_in > 0
-                    ? { expiresAt: Date.now() + payload.expires_in * 1000 }
-                    : {}),
+                ...activeGrant,
+                accessToken,
+                ...(nextRefresh ? { refreshToken: nextRefresh } : {}),
+                ...(expiresAt !== undefined ? { expiresAt } : {}),
             };
-            try {
-                getLocalStorage()?.setItem(OIDC_GRANT_KEY, JSON.stringify(updated));
-            } catch {
-                // Storage quota/privacy mode: still return refreshed in-memory grant.
-            }
+            writeStoredOidcGrant(updated);
             return updated;
         } catch {
             return null;
+        }
+    };
+
+    const task = (async () => {
+        try {
+            const locks = resolveRefreshLocks();
+            if (locks !== null) {
+                return await locks.request(`${OIDC_REFRESH_LOCK_PREFIX}${origin}`, executeRefresh);
+            }
+            return await executeRefresh();
         } finally {
-            refreshByOrigin.delete(grant.acpOrigin);
+            refreshInFlight.delete(flightKey);
         }
     })();
 
-    refreshByOrigin.set(grant.acpOrigin, task);
+    refreshInFlight.set(flightKey, task);
     return await task;
 }
 
@@ -149,6 +336,11 @@ export async function resolveWatchHeaders(notificationsUrl, signal) {
         return { Authorization: `Bearer ${grant.accessToken}` };
     }
 
+    if (!grant.refreshToken) {
+        clearStoredOidcState();
+        return {};
+    }
+
     const refreshed = await performRefresh(grant, signal);
     signal?.throwIfAborted();
     return refreshed ? { Authorization: `Bearer ${refreshed.accessToken}` } : {};
@@ -167,19 +359,162 @@ export async function tryRefreshAfterUnauthorized(notificationsUrl) {
     return refreshed !== null;
 }
 
+/** @param {Uint8Array} bytes */
+function toBase64Url(bytes) {
+    let binary = "";
+    for (const byte of bytes) binary += String.fromCharCode(byte);
+    return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+}
+
+/** @param {string} urlStr */
+function isAllowedOAuthUrl(urlStr) {
+    try {
+        const parsed = new URL(urlStr);
+        if (parsed.username !== "" || parsed.password !== "") return false;
+        if (parsed.protocol === "https:") return true;
+        return parsed.protocol === "http:" && (
+            parsed.hostname === "127.0.0.1"
+            || parsed.hostname === "localhost"
+            || parsed.hostname === "::1"
+            || parsed.hostname === "[::1]"
+        );
+    } catch {
+        return false;
+    }
+}
+
 /**
- * Subscribe to cross-tab changes on `localStorage["plurnk_oidc_grant"]`.
+ * {§xr-watch-plane} Initiate PKCE S256 sign-in against `/.well-known/oauth-protected-resource`
+ * (returning to `/xr/` via `/auth/callback`), falling back cleanly to `/` under BFF/cookie setups.
+ * @param {string} notificationsUrl
+ * @param {{
+ *   readonly returnTo?: string,
+ *   readonly fetchImpl?: typeof globalThis.fetch,
+ *   readonly navigate?: (url: string) => void,
+ * }} [options]
+ * @returns {Promise<string>}
+ */
+export async function beginSignInHandoff(notificationsUrl, options = {}) {
+    const {
+        returnTo = "/xr/",
+        fetchImpl = globalThis.fetch,
+        navigate = (url) => {
+            if (typeof window !== "undefined") window.location.assign(url);
+        },
+    } = options;
+
+    const acpOrigin = resolveNotificationsOrigin(notificationsUrl);
+    const webOrigin = typeof window !== "undefined" ? window.location.origin : acpOrigin;
+
+    try {
+        const prmRes = await fetchImpl(`${acpOrigin}/.well-known/oauth-protected-resource`, {
+            headers: { accept: "application/json" },
+            cache: "no-store",
+        });
+        if (prmRes.ok) {
+            const prm = await prmRes.json();
+            const servers = isRecord(prm) && Array.isArray(prm.authorization_servers)
+                ? prm.authorization_servers.filter((s) => typeof s === "string" && isAllowedOAuthUrl(s))
+                : [];
+            const issuer = servers[0];
+            if (typeof issuer === "string") {
+                const parsedIssuer = new URL(issuer);
+                const cleanPath = parsedIssuer.pathname.replace(/\/+$/u, "");
+                const candidateUrls = cleanPath === ""
+                    ? [
+                        `${parsedIssuer.origin}/.well-known/oauth-authorization-server`,
+                        `${parsedIssuer.origin}/.well-known/openid-configuration`,
+                    ]
+                    : [
+                        `${parsedIssuer.origin}/.well-known/oauth-authorization-server${cleanPath}`,
+                        `${parsedIssuer.origin}${cleanPath}/.well-known/openid-configuration`,
+                    ];
+
+                for (const metaUrl of candidateUrls) {
+                    const asRes = await fetchImpl(metaUrl, {
+                        headers: { accept: "application/json" },
+                        cache: "no-store",
+                    });
+                    if (!asRes.ok) continue;
+                    const asMeta = await asRes.json();
+                    if (
+                        !isRecord(asMeta)
+                        || typeof asMeta.issuer !== "string"
+                        || asMeta.issuer.replace(/\/+$/u, "") !== issuer.replace(/\/+$/u, "")
+                        || typeof asMeta.authorization_endpoint !== "string"
+                        || typeof asMeta.token_endpoint !== "string"
+                        || !isAllowedOAuthUrl(asMeta.authorization_endpoint)
+                        || !isAllowedOAuthUrl(asMeta.token_endpoint)
+                    ) {
+                        continue;
+                    }
+
+                    const verifierBytes = new Uint8Array(32);
+                    globalThis.crypto.getRandomValues(verifierBytes);
+                    const verifier = toBase64Url(verifierBytes);
+                    const stateBytes = new Uint8Array(24);
+                    globalThis.crypto.getRandomValues(stateBytes);
+                    const state = toBase64Url(stateBytes);
+                    const challengeBuf = await globalThis.crypto.subtle.digest(
+                        "SHA-256",
+                        new TextEncoder().encode(verifier),
+                    );
+                    const challenge = toBase64Url(new Uint8Array(challengeBuf));
+
+                    const clientId = isRecord(prm) && typeof prm.client_id === "string" && prm.client_id !== ""
+                        ? prm.client_id
+                        : PUBLIC_CLIENT_ID;
+                    const redirectUri = isRecord(prm) && typeof prm.redirect_uri === "string" && prm.redirect_uri !== ""
+                        ? prm.redirect_uri
+                        : new URL("/auth/callback", webOrigin).href;
+                    const scopes = isRecord(prm) && Array.isArray(prm.scopes_supported) && prm.scopes_supported.length > 0
+                        ? prm.scopes_supported.filter((s) => typeof s === "string" && s !== "")
+                        : PUBLIC_SCOPES;
+
+                    getStorage("sessionStorage")?.setItem(OIDC_PKCE_KEY, JSON.stringify({
+                        state,
+                        verifier,
+                        returnTo,
+                        acpOrigin,
+                        issuer,
+                        clientId,
+                        tokenEndpoint: asMeta.token_endpoint,
+                        redirectUri,
+                        createdAt: Date.now(),
+                    }));
+
+                    const authUrl = new URL(asMeta.authorization_endpoint);
+                    authUrl.searchParams.set("response_type", "code");
+                    authUrl.searchParams.set("client_id", clientId);
+                    authUrl.searchParams.set("redirect_uri", redirectUri);
+                    authUrl.searchParams.set("code_challenge", challenge);
+                    authUrl.searchParams.set("code_challenge_method", "S256");
+                    authUrl.searchParams.set("state", state);
+                    authUrl.searchParams.set("scope", scopes.join(" "));
+
+                    navigate(authUrl.href);
+                    return authUrl.href;
+                }
+            }
+        }
+    } catch {
+        // Fall through to root `/` sign-in handoff.
+    }
+
+    navigate("/");
+    return "/";
+}
+
+/**
+ * Subscribe to cross-tab changes on `localStorage["plurnk_oidc_grant"]` via `BroadcastChannel` and `storage`.
  * @param {() => void} handler
  * @returns {() => void}
  */
 export function onOidcGrantStorageChange(handler) {
-    if (typeof window === "undefined" || typeof window.addEventListener !== "function") {
-        return () => {};
-    }
-    return on.target(window, "storage", (event) => {
-        const key = /** @type {{ key?: string | null }} */ (event).key;
-        if (key === undefined || key === null || key === OIDC_GRANT_KEY) {
-            handler();
-        }
-    });
+    ensureWindowStorageListener();
+    ensureGrantChannel();
+    grantListeners.add(handler);
+    return () => {
+        grantListeners.delete(handler);
+    };
 }

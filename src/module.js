@@ -77,7 +77,9 @@ function productionAssets() {
 /**
  * {§xr-host} {§xr-route-settlement} {§xr-configuration} {§xr-package}
  * @param {ModuleAssetSource} [assets]
- * @returns {import("@plurnk/plurnk-modules").DaemonModule<unknown, XrModulePort>}
+ * @returns {import("@plurnk/plurnk-modules").DaemonModule<unknown, XrModulePort> & {
+ *   readonly surfaces: readonly import("../types/module.js").XrHttpModuleSurface[],
+ * }}
  */
 export default function createModule(assets = productionAssets()) {
     /** @type {import("@plurnk/plurnk-modules").ContainedConfiguration[]} */
@@ -98,6 +100,17 @@ export default function createModule(assets = productionAssets()) {
     const calloutMs = contain(() => readCalloutMs());
     const endpoint = contain(() => parseNotificationsEndpoint(process.env.PLURNK_ACP_URL));
 
+    const surfaces = contained.length === 0 && appName !== null
+        ? Object.freeze([
+            Object.freeze({
+                id: "xr",
+                path: "/xr/",
+                label: appName,
+                glyph: "🥽",
+            }),
+        ])
+        : Object.freeze([]);
+
     let stopped = false;
     /** @type {Set<Promise<void>>} */
     const requests = new Set();
@@ -105,6 +118,7 @@ export default function createModule(assets = productionAssets()) {
 
     return {
         mounts: ["/xr"],
+        surfaces,
         contained: Object.freeze(contained),
         setup() {},
         async start(seam) {

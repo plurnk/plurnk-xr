@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
+import { promisify } from "node:util";
 import { brotliDecompressSync, gunzipSync } from "node:zlib";
 import { test } from "node:test";
+
+const execFileAsync = promisify(execFile);
 
 test("{§xr-assets} {§xr-asset-encoding} dist/assets.json inventories /xr/* resources and valid smaller sidecars only", async () => {
     /** @type {Array<[string, string, string, Record<string, string>]>} */
@@ -31,4 +35,29 @@ test("{§xr-assets} {§xr-asset-encoding} dist/assets.json inventories /xr/* res
             assert.deepEqual(roundTrip, original, `${sidecar} decompresses identically`);
         }
     }
+});
+
+test("{§xr-assets} {§xr-host} scripts/dev-loader.mjs resolves @plurnk/plurnk-xr/module and compiles live assets cleanly", async () => {
+    const loaderPath = new URL("../scripts/dev-loader.mjs", import.meta.url).pathname;
+    const inlineCheck = [
+        "const mod = await import('@plurnk/plurnk-xr/module');",
+        "const instance = mod.default();",
+        "let handler = null;",
+        "await instance.start({ registerHttpRoute(_p, h) { handler = h; }, credentials: null });",
+        "if (typeof handler !== 'function') throw new Error('missing route handler');",
+        "await instance.close();",
+        "console.log(JSON.stringify({ mounts: instance.mounts, surfaces: instance.surfaces }));",
+    ].join(" ");
+
+    const { stdout } = await execFileAsync(process.execPath, [
+        "--import",
+        loaderPath,
+        "--input-type=module",
+        "-e",
+        inlineCheck,
+    ]);
+    const parsed = JSON.parse(stdout.trim());
+    assert.deepEqual(parsed.mounts, ["/xr"]);
+    assert.equal(parsed.surfaces[0]?.id, "xr");
+    assert.equal(parsed.surfaces[0]?.path, "/xr/");
 });

@@ -1,4 +1,5 @@
 import { $, on, the } from "on_the_money";
+import { beginSignInHandoff } from "./auth.js";
 import { createSpatialAudioEngine } from "./engine/audio.js";
 import { probeXrCapabilities } from "./engine/posture.js";
 import { createPeripheralTopology } from "./engine/topology.js";
@@ -151,6 +152,10 @@ export async function bootLaunchShell(env) {
     const vrButton = /** @type {HTMLButtonElement | null} */ ($('[data-xr-mode="immersive-vr"]'));
     const arButton = /** @type {HTMLButtonElement | null} */ ($('[data-xr-mode="immersive-ar"]'));
 
+    const notificationsUrl = env.notificationsUrl
+        ?? htmlRoot?.getAttribute("data-notifications-url")
+        ?? "/notifications";
+
     const offClick = on("main", "click", '[data-action="enter-xr"]', (_event, button) => {
         const mode = button.getAttribute("data-xr-mode");
         if (mode === "immersive-vr" || mode === "immersive-ar") {
@@ -160,9 +165,11 @@ export async function bootLaunchShell(env) {
         }
     });
 
-    const notificationsUrl = env.notificationsUrl
-        ?? htmlRoot?.getAttribute("data-notifications-url")
-        ?? "/notifications";
+    const offSignIn = on("main", "click", '[data-action="sign-in"]', (event) => {
+        event.preventDefault();
+        void beginSignInHandoff(notificationsUrl, { returnTo: "/xr/" });
+    });
+
     const watch = env.connectWatch === false
         ? null
         : connectWatchPlane({
@@ -201,6 +208,7 @@ export async function bootLaunchShell(env) {
             void renderer.dispose();
             void audio.dispose();
             offClick();
+            offSignIn();
         },
     };
 }

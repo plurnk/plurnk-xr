@@ -50,6 +50,10 @@ test("{§xr-package} runtime dependencies remain strictly @plurnk/plurnk-meta an
 
 test("{§xr-package} package exports, .env.defaults floor, and packed tarball stay complete and compact", async () => {
     const manifest = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
+    assert.deepEqual(manifest.plurnk, {
+        kind: "module",
+        export: "./module",
+    });
     assert.deepEqual(manifest.exports, {
         "./module": {
             types: "./types/module.d.ts",
