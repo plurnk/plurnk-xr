@@ -7,13 +7,13 @@
     "engines": {
         "node": ">=26"
     },
-    "homepage": "https://repo.possumtech.com/plurnk/plurnk-xr",
+    "homepage": "https://github.com/plurnk/plurnk-xr#readme",
     "repository": {
         "type": "git",
-        "url": "git+https://repo.possumtech.com/plurnk/plurnk-xr.git"
+        "url": "git+https://github.com/plurnk/plurnk-xr.git"
     },
     "bugs": {
-        "url": "https://repo.possumtech.com/plurnk/plurnk-xr/issues"
+        "url": "https://github.com/plurnk/plurnk-xr/issues"
     },
     "publishConfig": {
         "access": "public"
@@ -40,10 +40,10 @@
         "LICENSE"
     ],
     "dependencies": {
-        "@plurnk/plurnk-meta": "^4.0.0"
+        "@plurnk/plurnk-meta": "^4.1.1"
     },
     "peerDependencies": {
-        "@plurnk/plurnk-contracts": "^10.0.0 || ^11.0.0",
+        "@plurnk/plurnk-contracts": "^11.0.0",
         "@plurnk/plurnk-modules": "^5.0.0"
     },
     "devDependencies": {
@@ -60,8 +60,8 @@
         "stylelint-config-standard": "41.1.0",
         "typescript": "^7.0.2"
     },
-    "overrides": {
-        "minimatch": "11.0.8"
+    "allowScripts": {
+        "esbuild@0.28.2": true
     },
     "scripts": {
         "build:clean": "node -e \"import('node:fs/promises').then((fs) => fs.rm('dist', { recursive: true, force: true }))\"",
@@ -70,7 +70,9 @@
         "test:lint": "plurnk-spec-check && tsc && tsc -p tsconfig.browser.json && tsc -p tsconfig.test.json && eslint . && otm-lint --check xr && stylelint 'xr/styles/*.css'",
         "test:unit": "node --env-file=.env.defaults --test test/module.test.js test/route-settlement.test.js test/build.test.js test/watch-store.test.js test/topology.test.js test/audio.test.js test/constellation-math.test.js test/xr-input.test.js test/xr-renderer.test.js test/watch-client.test.js test/launch-shell.test.js test/package.test.js",
         "test": "npm run build && npm run test:lint && npm run test:unit",
+        "deps:drift": "node scripts/deps-drift.mjs",
+        "release:gate": "npm run deps:drift",
         "prepack": "npm run build",
-        "prepublishOnly": "npm audit --audit-level=moderate && npm test"
+        "prepublishOnly": "npm audit --audit-level=moderate && npm run release:gate && npm test"
     }
 }
