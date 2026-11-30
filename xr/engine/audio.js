@@ -14,6 +14,7 @@
  */
 
 import { workspacePaletteFor } from "./palette.js";
+import { DEFAULT_HUB_ELEVATION_M } from "./topology.js";
 
 /** @typedef {import("./topology.js").Vec3} Vec3 */
 /** @typedef {import("./topology.js").ConstellationNode} ConstellationNode */
@@ -127,11 +128,11 @@ import { workspacePaletteFor } from "./palette.js";
  * }} TimbreRegister
  */
 
-const DEFAULT_FALLBACK_POSITION = Object.freeze({ x: 0, y: 1.35, z: -1.85 });
+const DEFAULT_FALLBACK_POSITION = Object.freeze({ x: 0, y: DEFAULT_HUB_ELEVATION_M, z: -1.85 });
 
 /** @type {ListenerPose} */
 const DEFAULT_LISTENER_POSE = Object.freeze({
-    position: Object.freeze({ x: 0, y: 1.35, z: 0 }),
+    position: Object.freeze({ x: 0, y: DEFAULT_HUB_ELEVATION_M, z: 0 }),
     forward: Object.freeze({ x: 0, y: 0, z: -1 }),
     up: Object.freeze({ x: 0, y: 1, z: 0 }),
 });

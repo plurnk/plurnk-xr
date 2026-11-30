@@ -12,6 +12,7 @@ import {
     multiplyMat4,
 } from "./constellation-math.js";
 import { SEMANTIC_PALETTE } from "./palette.js";
+import { DEFAULT_HUB_ELEVATION_M } from "./topology.js";
 
 /** @typedef {import("./topology.js").PeripheralWorldFrame} PeripheralWorldFrame */
 /** @typedef {import("./watch-store.js").SalienceCue} SalienceCue */
@@ -229,6 +230,24 @@ function defaultCreateGlContext() {
 }
 
 /**
+ * @typedef {{
+ *   getOffsetReferenceSpace?: (originOffset: unknown) => unknown,
+ * }} XrReferenceSpaceLike
+ */
+
+/**
+ * @param {{ readonly x: number, readonly y: number, readonly z: number }} position
+ * @returns {unknown}
+ */
+function defaultCreateRigidTransform(position) {
+    const host = /** @type {{ XRRigidTransform?: new (pos: { x: number, y: number, z: number }) => unknown }} */ (
+        globalThis
+    );
+    if (typeof host.XRRigidTransform !== "function") return null;
+    return new host.XRRigidTransform(position);
+}
+
+/**
  * @param {XrRenderSessionLike} session
  * @param {WebGL2RenderingContext} gl
  * @returns {XrWebGlLayerLike}
@@ -252,6 +271,7 @@ function defaultCreateXrLayer(session, gl) {
  *   readonly getWorldFrame: (nowMs: number) => PeripheralWorldFrame,
  *   readonly createGlContext?: () => WebGL2RenderingContext | null,
  *   readonly createXrLayer?: (session: XrRenderSessionLike, gl: WebGL2RenderingContext) => XrWebGlLayerLike,
+ *   readonly createRigidTransform?: (position: { readonly x: number, readonly y: number, readonly z: number }) => unknown,
  *   readonly onSessionModeChange?: (mode: "immersive-ar" | "immersive-vr" | null) => void,
  * }} deps
  */
@@ -262,6 +282,7 @@ export function createXrConstellationRenderer({
     getWorldFrame,
     createGlContext = defaultCreateGlContext,
     createXrLayer = defaultCreateXrLayer,
+    createRigidTransform = defaultCreateRigidTransform,
     onSessionModeChange,
 }) {
     const animator = createConstellationAnimator();
@@ -427,7 +448,26 @@ export function createXrConstellationRenderer({
             rawSession.updateRenderState({ baseLayer: layer });
             const refSpace = await rawSession
                 .requestReferenceSpace("local-floor")
-                .catch(() => rawSession.requestReferenceSpace("local"));
+                .catch(async () => {
+                    const localSpace = /** @type {XrReferenceSpaceLike | null | undefined} */ (
+                        await rawSession.requestReferenceSpace("local")
+                    );
+                    const floorOffset = createRigidTransform({
+                        x: 0,
+                        y: -DEFAULT_HUB_ELEVATION_M,
+                        z: 0,
+                    });
+                    if (
+                        floorOffset !== null
+                        && floorOffset !== undefined
+                        && localSpace !== null
+                        && typeof localSpace === "object"
+                        && typeof localSpace.getOffsetReferenceSpace === "function"
+                    ) {
+                        return localSpace.getOffsetReferenceSpace(floorOffset);
+                    }
+                    return localSpace;
+                });
 
             activeSession = rawSession;
             activeMode = mode;

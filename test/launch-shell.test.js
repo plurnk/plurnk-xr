@@ -146,6 +146,9 @@ test("{§xr-launch-shell} {§xr-spatial-audio} minimalist 2D airlock enables VR/
         assert.equal(vrBtn.disabled, false);
         assert.equal(arBtn.disabled, false);
 
+        const runtimeNote = document.querySelector('[data-posture-key="2d"]');
+        assert.equal(runtimeNote?.textContent, "No WebXR VR or AR runtime detected.");
+
         // Hydrate a Watch snapshot and ensure world projection streams cleanly into topology + audio
         const snapOutcome = reduceWatchEnvelope(createWatchState(), {
             id: 10,

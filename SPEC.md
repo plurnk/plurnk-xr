@@ -134,7 +134,7 @@ third-party 3D libraries:
 | :--- | :--- |
 | Temporal smoothing & orbital kinematics (`constellation-math.js`) | Exponentially smooths orb `(x, y, z)` coordinates, `opacity`, and `gateFactor` ($\tau = 0.18\text{ s}$), adds gentle tangent-plane orbital motion (`0.018 m`, `0.65 rad/s`) to `running` `satellite` children, decays `25°` Crimson failure flashes (`>= 400`) exponentially, and packs reusable `Float32Array` instance/vertex buffers (`ORB_INSTANCE_FLOATS = 11`, `LINE_VERTEX_FLOATS = 7`). |
 | Instanced SDF orbs & gradient tethers (`xr-renderer.js`) | Compiles `#version 300 es` instanced camera-aligned SDF sphere billboards (`0.085 m` workspace hub, `0.052 m` root session, `0.032 m` child satellite; Fresnel rim, equal-luminance OKLCH core, synchronous activity ripple, `75°` Amber gate halo) and `gl.LINES` gradient tether filaments (`Workspace Hub ── Session ── Satellite` plus active controller ray) using premultiplied alpha. |
-| Stereo `immersive-ar` & `immersive-vr` loop | Requests `local-floor` (falling back to `local`), clears `rgba(0, 0, 0, 0)` in `immersive-ar` for transparent passthrough behind 2D windows and `#050807` in `immersive-vr`, feeds `XRViewerPose` head orientation/position into `audio.setListenerPose(...)` every frame, and cleans up on `XRSession.onend` or `dispose()`. |
+| Stereo `immersive-ar` & `immersive-vr` loop | Requests `local-floor` (falling back to `local` shifted by `{ x: 0, y: -1.35, z: 0 }` via `getOffsetReferenceSpace` so camera-origin runtimes preserve eye-level constellation elevation and `(0, 1.35, 0)` listener height), clears `rgba(0, 0, 0, 0)` in `immersive-ar` for transparent passthrough behind 2D windows and `#050807` in `immersive-vr`, feeds `XRViewerPose` head orientation/position into `audio.setListenerPose(...)` every frame, and cleans up on `XRSession.onend` or `dispose()`. |
 
 ## §xr-controller-input Physical tracked-pointer controller manipulation
 
@@ -158,7 +158,7 @@ inside `xr/engine/`:
 - `<html data-app-name data-notifications-url data-callout-ms data-xr-version>` and `<body data-xr-posture data-xr-session data-connection data-visibility data-audio-muted data-gain>`
 - Centered `#xr-mascot` (`icons/plurnk-3d.svg` — Plurnk hamster wearing red/cyan 3D anaglyph glasses)
 - Side-by-side `[data-action="enter-xr"]` buttons (`[data-xr-mode="immersive-vr"]` **Enter VR** and `[data-xr-mode="immersive-ar"]` **Enter AR**), enabled independently via `probeXrCapabilities` (`navigator.xr.isSessionSupported`) and unlocking `AudioContext` + requesting the matching `XRSession` in a single user gesture
-- Quiet single-line `#xr-airlock-note` status line revealed only when `2d-insecure`, `2d`, `signed-out`, or `xr-session="active"`
+- Quiet single-line `#xr-airlock-note` status line revealed only when `2d-insecure`, `2d` (`"No WebXR VR or AR runtime detected."`), `signed-out`, or `xr-session="active"`
 - ESLint enforces the boundary mechanically: `xr/*.js` satisfies `on_the_money/eslint-config`, `otm-lint`, and `stylelint`, whereas `xr/engine/**/*.js` is forbidden from importing `on_the_money` or accessing `document`.
 
 ## §xr-package Lean optional package contract
