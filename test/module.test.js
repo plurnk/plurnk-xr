@@ -6,6 +6,10 @@ import { test } from "node:test";
 import createModule from "../src/module.js";
 import { negotiateEncoding } from "../src/static-assets.js";
 
+const PACKAGE_VERSION = JSON.parse(
+    await readFile(new URL("../package.json", import.meta.url), "utf8"),
+).version;
+
 /**
  * Mount `createModule()` alongside a simulated `/` root handler using `HttpListener`'s
  * longest-prefix dispatch contract.
@@ -116,7 +120,7 @@ test("{§xr-host} {§xr-assets} {§xr-launch-shell} {§xr-browser-security} /xr 
             assert.match(html, /data-app-name="Plurnk XR"/u);
             assert.match(html, /data-notifications-url="\/notifications"/u);
             assert.match(html, /data-callout-ms="8000"/u);
-            assert.match(html, /data-xr-version="0\.1\.0"/u);
+            assert.ok(html.includes(`data-xr-version="${PACKAGE_VERSION}"`));
             assert.match(html, /<body[^>]*\bdata-gain="35"/u);
             assert.match(html, /<body[^>]*\bdata-visibility="on"/u);
             assert.match(html, /id="xr-mascot"/u);

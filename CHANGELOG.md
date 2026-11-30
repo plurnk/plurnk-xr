@@ -1,0 +1,12 @@
+# @plurnk/plurnk-xr
+
+## 1.0.0
+
+> Bare `#N` issue citations reference our development forge rather than GitHub issues; open bug reports and questions on [GitHub issues](https://github.com/plurnk/plurnk-xr/issues).
+
+### Major Changes
+
+- **Daemon module & auto-discovery (`#2`, `#7`, `#8`):** Ship `@plurnk/plurnk-xr` (`"plurnk": { "kind": "module", "export": "./module" }`) mounting `/xr` and `/xr/*` on [`@plurnk/plurnk-service`](https://github.com/plurnk/plurnk-service), advertising `surfaces: [{ id: "xr", path: "/xr/", label, glyph: "🥽" }]` on `/acp` `initialize`, negotiating pre-compressed `.br`/`.gz` assets, containing invalid `PLURNK_XR_*` configuration, and maintaining `@plurnk/plurnk-meta` as the sole runtime dependency.
+- **Watch Plane salience reducer & peripheral topology (`#3`, `#8`):** Stream all 21 `GET /notifications` Watch Plane event types over `on_the_money/live` `sse()` with zero `/acp` connections, Web Locks (`plurnk:oauth:refresh:<origin>`) + `BroadcastChannel` cross-tab OAuth 2.1 coordination, PKCE `S256` sign-in recovery, equal-luminance OKLCH workspace identity ring (`palette.js`), and slot-pinned peripheral wing topology (`topology.js`) keeping the `±28°` front 2D window corridor clear.
+- **Salience-separated Web Audio HRTF spatializer (`#4`):** Bind HRTF `PannerNode` `(x, y, z)` coordinates 1:1 to peripheral constellation orbs with consonant D-major add6/add9 workspace timbre registers, live `XRViewerPose` head orientation tracking, refractory activity rate-limiting, and `0.25 Hz` breathing `sus4` open-gate suspensions.
+- **Direct WebXR/WebGL2 constellation & 3D-glasses airlock (`#5`):** Minimalist 2D airlock (`/xr/`) featuring the 3D-glasses Plurnk hamster and independent **Enter VR** / **Enter AR** controls, zero-3D-library `#version 300 es` instanced SDF sphere billboards and gradient tether filaments, and physical `xr-standard` `tracked-pointer` controller grab, thumbstick depth, and `X`/`Y` visibility/mute quick toggles.
