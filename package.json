@@ -1,6 +1,6 @@
 {
     "name": "@plurnk/plurnk-xr",
-    "version": "0.1.0",
+    "version": "1.0.0",
     "description": "Optional Plurnk daemon module providing a passive WebXR and spatial-audio peripheral awareness surface at /xr.",
     "type": "module",
     "license": "MIT",
