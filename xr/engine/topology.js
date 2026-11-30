@@ -82,7 +82,7 @@ import { formatSessionAddress, isActiveLifecycle, isRecord, watchSessionKey } fr
  */
 
 const DEG_TO_RAD = Math.PI / 180;
-const DEFAULT_HUB_ELEVATION_M = 1.35;
+export const DEFAULT_HUB_ELEVATION_M = 1.35;
 const DEFAULT_HUB_RADIUS_M = 1.85;
 const RESTING_OPACITY = 0.28;
 const MAX_TRANSIENT_CALLOUTS = 4;

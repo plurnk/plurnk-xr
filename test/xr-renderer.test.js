@@ -278,3 +278,96 @@ test("{§xr-constellation-renderer} XR renderer drives stereo views, clears tran
     assert.deepEqual(modeTransitions, ["immersive-ar", null, "immersive-vr", null]);
     await audio.dispose();
 });
+
+test("{§xr-constellation-renderer} local reference-space fallback shifts origin by -1.35m via getOffsetReferenceSpace", async () => {
+    const fakeGl = createFakeWebGl2();
+    const topology = createPeripheralTopology();
+    const audio = createSpatialAudioEngine({ createAudioContext: () => null });
+    const controllerInput = createXrControllerInput({ topology, audio });
+
+    /** @type {string[]} */
+    const requestedSpaces = [];
+    /** @type {Array<{ readonly x: number, readonly y: number, readonly z: number }>} */
+    const rigidTransformInputs = [];
+    /** @type {unknown[]} */
+    const offsetArguments = [];
+    /** @type {unknown[]} */
+    const viewerPoseRefSpaces = [];
+
+    const syntheticFloorSpace = { kind: "synthetic-local-floor" };
+    /** @type {((timeMs: number, frame: import("../xr/engine/xr-renderer.js").XrRenderFrameLike) => void) | null} */
+    let scheduledFrame = null;
+
+    const xrSystem = {
+        async requestSession() {
+            const session = {
+                visibilityState: "visible",
+                inputSources: [],
+                /** @type {(() => void) | null} */
+                onend: null,
+                renderState: /** @type {{ baseLayer?: import("../xr/engine/xr-renderer.js").XrWebGlLayerLike }} */ ({}),
+                updateRenderState({ baseLayer }) {
+                    session.renderState = { baseLayer };
+                },
+                /** @param {"local-floor" | "local"} type */
+                async requestReferenceSpace(type) {
+                    requestedSpaces.push(type);
+                    if (type === "local-floor") {
+                        throw new Error("NotSupportedError: local-floor unavailable");
+                    }
+                    return {
+                        kind: "local",
+                        /** @param {unknown} offset */
+                        getOffsetReferenceSpace(offset) {
+                            offsetArguments.push(offset);
+                            return syntheticFloorSpace;
+                        },
+                    };
+                },
+                requestAnimationFrame(cb) {
+                    scheduledFrame = cb;
+                    return 1;
+                },
+                cancelAnimationFrame() {},
+                async end() {
+                    session.onend?.();
+                },
+            };
+            return session;
+        },
+    };
+
+    const renderer = createXrConstellationRenderer({
+        xr: xrSystem,
+        audio,
+        controllerInput,
+        getWorldFrame: (nowMs) => topology.project(createWatchState(), nowMs),
+        createGlContext: () => fakeGl.gl,
+        createXrLayer: () => ({
+            framebuffer: null,
+            getViewport: () => ({ x: 0, y: 0, width: 512, height: 512 }),
+        }),
+        createRigidTransform: (pos) => {
+            rigidTransformInputs.push(pos);
+            return { position: pos };
+        },
+    });
+
+    assert.equal(await renderer.enterSession("immersive-ar"), true);
+    assert.deepEqual(requestedSpaces, ["local-floor", "local"]);
+    assert.deepEqual(rigidTransformInputs, [{ x: 0, y: -1.35, z: 0 }]);
+    assert.deepEqual(offsetArguments, [{ position: { x: 0, y: -1.35, z: 0 } }]);
+
+    assert.ok(scheduledFrame);
+    scheduledFrame(16, {
+        getPose: () => null,
+        getViewerPose: (refSpace) => {
+            viewerPoseRefSpaces.push(refSpace);
+            return null;
+        },
+    });
+    assert.deepEqual(viewerPoseRefSpaces, [syntheticFloorSpace]);
+
+    await renderer.dispose();
+    await audio.dispose();
+});

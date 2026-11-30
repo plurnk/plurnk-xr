@@ -1,5 +1,13 @@
 # @plurnk/plurnk-xr
 
+## 1.0.1
+
+> Bare `#N` issue citations reference our development forge rather than GitHub issues; open bug reports and questions on [GitHub issues](https://github.com/plurnk/plurnk-xr/issues).
+
+### Patch Changes
+
+- **Mobile/Cardboard `local` reference-space floor offset & runtime status copy (`#10`):** Shift fallback `local` reference spaces by `{ x: 0, y: -1.35, z: 0 }` via `getOffsetReferenceSpace` so non-floor-tracked runtimes preserve eye-level constellation elevation and `(0, 1.35, 0)` spatial-audio listener height, and broaden the `2d` status line from `"WebXR headset not detected."` to `"No WebXR VR or AR runtime detected."`.
+
 ## 1.0.0
 
 > Bare `#N` issue citations reference our development forge rather than GitHub issues; open bug reports and questions on [GitHub issues](https://github.com/plurnk/plurnk-xr/issues).
