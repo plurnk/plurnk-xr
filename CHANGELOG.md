@@ -1,5 +1,13 @@
 # @plurnk/plurnk-xr
 
+## 1.0.2
+
+> Bare `#N` issue citations reference our development forge rather than GitHub issues; open bug reports and questions on [GitHub issues](https://github.com/plurnk/plurnk-xr/issues).
+
+### Patch Changes
+
+- **Quiet `/xr` mount without header launcher advertisement (`#11`):** Omit `surfaces` from `createModule()` (and remove `XrHttpModuleSurface`) so `@plurnk/plurnk-web` renders no `🥽` top-bar icon while keeping `/xr` and `/xr/*` mounted and authenticated for direct dogfooding with zero additional configuration keys.
+
 ## 1.0.1
 
 > Bare `#N` issue citations reference our development forge rather than GitHub issues; open bug reports and questions on [GitHub issues](https://github.com/plurnk/plurnk-xr/issues).

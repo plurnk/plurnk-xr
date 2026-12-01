@@ -46,7 +46,7 @@ test("{§xr-assets} {§xr-host} scripts/dev-loader.mjs resolves @plurnk/plurnk-x
         "await instance.start({ registerHttpRoute(_p, h) { handler = h; }, credentials: null });",
         "if (typeof handler !== 'function') throw new Error('missing route handler');",
         "await instance.close();",
-        "console.log(JSON.stringify({ mounts: instance.mounts, surfaces: instance.surfaces }));",
+        "console.log(JSON.stringify({ mounts: instance.mounts, hasSurfaces: 'surfaces' in instance }));",
     ].join(" ");
 
     const { stdout } = await execFileAsync(process.execPath, [
@@ -58,6 +58,5 @@ test("{§xr-assets} {§xr-host} scripts/dev-loader.mjs resolves @plurnk/plurnk-x
     ]);
     const parsed = JSON.parse(stdout.trim());
     assert.deepEqual(parsed.mounts, ["/xr"]);
-    assert.equal(parsed.surfaces[0]?.id, "xr");
-    assert.equal(parsed.surfaces[0]?.path, "/xr/");
+    assert.equal(parsed.hasSurfaces, false);
 });
