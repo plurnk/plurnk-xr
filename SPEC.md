@@ -6,16 +6,15 @@
 designed for inclusion in `@plurnk/plurnk-service` `optionalDependencies` and
 dynamic discovery via `"plurnk": { "kind": "module", "export": "./module" }`.
 `@plurnk/plurnk-xr/module` exports a zero-argument `DaemonModule` factory that
-claims `mounts: ["/xr"]`, advertises `surfaces: [{ id: "xr", path: "/xr/", label, glyph: "🥽" }]`
-when configuration is valid (so `/acp` `initialize` projects `_meta.plurnk.surfaces`
-for header launchers in `@plurnk/plurnk-web`), and registers `/xr` on the daemon's
-existing HTTP listener at `start()`. It owns no listener, process, database, or
-session lifecycle.
+claims `mounts: ["/xr"]`, advertises no UI launcher entries (`surfaces` omitted
+so `@plurnk/plurnk-web` renders no header icon while `/xr/` remains directly
+reachable), and registers `/xr` on the daemon's existing HTTP listener at
+`start()`. It owns no listener, process, database, or session lifecycle.
 
 | Installation | Behavior |
 | :--- | :--- |
-| `@plurnk/plurnk-xr` composed | Discovered via `plurnk.kind === "module"`, claims `/xr` and `/xr/*`, and advertises `surfaces[0]` while leaving `/` (`@plurnk/plurnk-web`), `/acp`, `/mcp`, and `/notifications` untouched. |
-| Omitted (`npm install --omit=optional`) | Absent from daemon composition; `/xr` remains unclaimed and absent from `_meta.plurnk.surfaces`. |
+| `@plurnk/plurnk-xr` composed | Discovered via `plurnk.kind === "module"` and claims `/xr` and `/xr/*` without advertising UI launcher surfaces, leaving `/` (`@plurnk/plurnk-web`), `/acp`, `/mcp`, and `/notifications` untouched. |
+| Omitted (`npm install --omit=optional`) | Absent from daemon composition; `/xr` remains unclaimed. |
 
 ## §xr-route-settlement Shutdown admission and route settlement
 
@@ -29,7 +28,7 @@ session lifecycle.
 
 | Knob | Owner | Contract |
 | :--- | :--- | :--- |
-| `PLURNK_XR_APP_NAME` | `.env.defaults` | Trimmed non-empty string (`1`–`80` characters, no Unicode control characters) stamped on `<title>`, `<html data-app-name>`, and `surfaces[0].label`. |
+| `PLURNK_XR_APP_NAME` | `.env.defaults` | Trimmed non-empty string (`1`–`80` characters, no Unicode control characters) stamped on `<title>` and `<html data-app-name>`. |
 | `PLURNK_XR_INITIAL_GAIN` | `.env.defaults` | Integer percentage `0`–`100` read through `@plurnk/plurnk-meta` `Knob.integer` with no inline fallback, stamped on `<body data-gain>` to initialize Web Audio master gain (`0.0`–`1.0`). |
 | `PLURNK_XR_INITIAL_VISIBILITY` | `.env.defaults` | Case-insensitive enum `on \| passive \| off` read through `Knob.text`, stamped on `<body data-visibility>` and selecting the initial constellation visibility posture when no persisted preference exists. |
 | `PLURNK_XR_CALLOUT_MS` | `.env.defaults` | Integer duration `1000`–`60000` milliseconds read through `Knob.integer`, stamped on `<html data-callout-ms>` to bound transient reply/termination callout lifetime while open review gates remain pinned. |

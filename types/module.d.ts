@@ -10,13 +10,4 @@ export interface XrModulePort {
     readonly credentials?: XrCredentialFace | null;
 }
 
-export interface XrHttpModuleSurface {
-    readonly id: string;
-    readonly path: string;
-    readonly label: string;
-    readonly glyph?: string;
-}
-
-export default function createModule(): DaemonModule<unknown, XrModulePort> & {
-    readonly surfaces: readonly XrHttpModuleSurface[];
-};
+export default function createModule(): DaemonModule<unknown, XrModulePort>;
