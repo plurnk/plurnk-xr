@@ -1,5 +1,13 @@
 # @plurnk/plurnk-xr
 
+## 1.0.3
+
+> Bare `#N` issue citations reference our development forge rather than GitHub issues; open bug reports and questions on [GitHub issues](https://github.com/plurnk/plurnk-xr/issues).
+
+### Patch Changes
+
+- **Platform `11.0.0` peer compatibility & tooling (`#12`, `#13`):** Widen `@plurnk/plurnk-contracts` peer dependency range (`^11.0.0 || ^12.0.0`) for `@plurnk/plurnk-service` `11.0.0`, and bump `on_the_money` (`0.17.0`) and `stylelint` (`18.2.0`).
+
 ## 1.0.2
 
 > Bare `#N` issue citations reference our development forge rather than GitHub issues; open bug reports and questions on [GitHub issues](https://github.com/plurnk/plurnk-xr/issues).
