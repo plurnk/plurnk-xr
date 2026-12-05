@@ -1,3 +1,10 @@
 {
-    "waivers": {}
+    "waivers": {},
+    "ownerVeto": [],
+    "watchedFamilies": [
+        "@agentclientprotocol/",
+        "@earendil-works/",
+        "@modelcontextprotocol/"
+    ],
+    "watched": []
 }

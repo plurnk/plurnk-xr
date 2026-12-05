@@ -166,6 +166,6 @@ To remain small and dependency-clean enough for default inclusion in
 `@plurnk/plurnk-service` `optionalDependencies`:
 
 - Runtime `dependencies` contain `@plurnk/plurnk-meta` only (zero third-party runtime packages).
-- `peerDependencies` declare `@plurnk/plurnk-contracts` and `@plurnk/plurnk-modules`.
-- Authoring, bundling, and verification tools (`on_the_money`, `esbuild`, `linkedom`, `stylelint`, `typescript`, `eslint`, `@plurnk/plurnk-spec-check`) stay exclusively in `devDependencies`.
+- `peerDependencies` declare single-major `^` ranges on `@plurnk/plurnk-contracts` and `@plurnk/plurnk-modules`.
+- Authoring, bundling, and verification tools (`on_the_money`, `esbuild`, `linkedom`, `stylelint`, `typescript`, `eslint`, `@plurnk/plurnk-spec-check`) stay exclusively in `devDependencies` using `^x.y.z` SemVer ranges (`deps-waivers.json` + `npm run deps:check` enforce range grammar, watched-family rules, and `allowScripts` review hermetically in `test:lint`, while `npm run deps:drift` verifies manifest floors and lockfile resolutions against registry `latest`).
 - `package.json#exports` exposes `./module` (`types` + `default`) and `./package.json`, and `package.json#files` ships `.env.defaults`, `types/module.d.ts`, `src/*.js`, `dist/`, `README.md`, `ARCHITECTURE.md`, `SPEC.md`, and `LICENSE`.

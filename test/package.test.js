@@ -102,3 +102,38 @@ test("{§xr-package} package exports, .env.defaults floor, and packed tarball st
         `packed tarball (${packResult.size} bytes) stays under 160 KiB`,
     );
 });
+
+test("{§xr-package} deps:check enforces caret range grammar, single-major peers, and allowScripts", async () => {
+    const { evaluateDepsPolicy, runDepsCheck } = await import("../scripts/deps-check.mjs");
+    assert.deepEqual(await runDepsCheck(), []);
+
+    const [policyRaw, manifestRaw, lockfileRaw] = await Promise.all([
+        readFile(new URL("../deps-waivers.json", import.meta.url), "utf8"),
+        readFile(new URL("../package.json", import.meta.url), "utf8"),
+        readFile(new URL("../package-lock.json", import.meta.url), "utf8"),
+    ]);
+    const policy = JSON.parse(policyRaw);
+    const manifest = JSON.parse(manifestRaw);
+    const lockfile = JSON.parse(lockfileRaw);
+
+    const exactDev = structuredClone(manifest);
+    exactDev.devDependencies.esbuild = "0.28.2";
+    assert.ok(
+        evaluateDepsPolicy({ policy, manifest: exactDev, lockfile })
+            .some((v) => v.includes("devDependencies.esbuild requires caret range '^x.y.z'")),
+    );
+
+    const unionPeer = structuredClone(manifest);
+    unionPeer.peerDependencies["@plurnk/plurnk-contracts"] = "^11.0.0 || ^12.0.0";
+    assert.ok(
+        evaluateDepsPolicy({ policy, manifest: unionPeer, lockfile })
+            .some((v) => v.includes("peerDependencies.@plurnk/plurnk-contracts requires single-major caret range")),
+    );
+
+    const unreviewedScript = structuredClone(lockfile);
+    unreviewedScript.packages["node_modules/native-addon"] = { version: "1.0.0", hasInstallScript: true };
+    assert.ok(
+        evaluateDepsPolicy({ policy, manifest, lockfile: unreviewedScript })
+            .some((v) => v.includes("allowScripts does not review install script for native-addon@1.0.0")),
+    );
+});

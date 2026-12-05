@@ -44,24 +44,24 @@
         "LICENSE"
     ],
     "dependencies": {
-        "@plurnk/plurnk-meta": "^4.1.1"
+        "@plurnk/plurnk-meta": "^4.2.0"
     },
     "peerDependencies": {
-        "@plurnk/plurnk-contracts": "^11.0.0 || ^12.0.0",
+        "@plurnk/plurnk-contracts": "^12.0.0",
         "@plurnk/plurnk-modules": "^5.2.0"
     },
     "devDependencies": {
-        "@eslint/js": "10.0.1",
+        "@eslint/js": "^10.0.1",
         "@plurnk/plurnk-spec-check": "^0.3.0",
         "@types/node": "^26.6.11",
-        "esbuild": "0.28.2",
-        "eslint": "10.16.0",
-        "eslint-plugin-no-unsanitized": "4.1.5",
-        "globals": "17.15.0",
-        "linkedom": "0.18.15",
-        "on_the_money": "0.17.0",
-        "stylelint": "18.2.0",
-        "stylelint-config-standard": "41.1.0",
+        "esbuild": "^0.28.2",
+        "eslint": "^10.16.0",
+        "eslint-plugin-no-unsanitized": "^4.1.5",
+        "globals": "^17.15.0",
+        "linkedom": "^0.18.15",
+        "on_the_money": "^0.17.0",
+        "stylelint": "^18.2.0",
+        "stylelint-config-standard": "^41.1.0",
         "typescript": "^7.0.2"
     },
     "allowScripts": {
@@ -71,7 +71,8 @@
         "build:clean": "node -e \"import('node:fs/promises').then((fs) => fs.rm('dist', { recursive: true, force: true }))\"",
         "build:dist": "node scripts/build.mjs",
         "build": "npm run build:clean && npm run build:dist",
-        "test:lint": "plurnk-spec-check && tsc && tsc -p tsconfig.browser.json && tsc -p tsconfig.test.json && eslint . && otm-lint --check xr && stylelint 'xr/styles/*.css'",
+        "deps:check": "node scripts/deps-check.mjs",
+        "test:lint": "plurnk-spec-check && npm run deps:check && tsc && tsc -p tsconfig.browser.json && tsc -p tsconfig.test.json && eslint . && otm-lint --check xr && stylelint 'xr/styles/*.css'",
         "test:unit": "node --env-file=.env.defaults --test test/module.test.js test/route-settlement.test.js test/build.test.js test/watch-store.test.js test/topology.test.js test/audio.test.js test/constellation-math.test.js test/xr-input.test.js test/xr-renderer.test.js test/watch-client.test.js test/launch-shell.test.js test/package.test.js",
         "test": "npm run build && npm run test:lint && npm run test:unit",
         "deps:drift": "node scripts/deps-drift.mjs",
