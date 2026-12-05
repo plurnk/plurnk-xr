@@ -3,13 +3,14 @@ import { on } from "on_the_money";
 /**
  * {§xr-watch-plane} Origin-wide zero-second-login authentication coordinator for `GET /notifications`,
  * compatible with loopback `{}`, OAuth 2.1 BFF `same-origin` cookies, and `@plurnk/plurnk-contracts/oauth`
- * (`localStorage["plurnk_oidc_grant"]`, `sessionStorage["plurnk_oidc_pkce"]`, Web Locks
+ * (`localStorage["plurnk_oidc_grant"]`, `sessionStorage["plurnk_oidc_pkce"]`, bounded Web Locks
  * `plurnk:oauth:refresh:<origin>` cross-tab single-flight refresh, and `BroadcastChannel("plurnk_oidc_grant")`).
  */
 
 export const OIDC_GRANT_KEY = "plurnk_oidc_grant";
 export const OIDC_PKCE_KEY = "plurnk_oidc_pkce";
 export const OIDC_REFRESH_LOCK_PREFIX = "plurnk:oauth:refresh:";
+export const OIDC_HTTP_TIMEOUT_MS = 10_000;
 
 const EXPIRY_MARGIN_MS = 1_000;
 const PUBLIC_CLIENT_ID = "plurnk-web";
@@ -34,9 +35,96 @@ const refreshInFlight = new Map();
 /** @type {BroadcastChannel | null} */
 let grantChannel = null;
 let storageSubscribed = false;
+let lifecycleSubscribed = false;
 
 /** @param {unknown} value @returns {value is Record<string, unknown>} */
 const isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * @param {number} timeoutMs
+ * @returns {{ readonly signal: AbortSignal, readonly cleanup: () => void }}
+ */
+function createDeadline(timeoutMs) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+        controller.abort(new DOMException(`OIDC request timed out after ${timeoutMs}ms`, "TimeoutError"));
+    }, timeoutMs);
+    if (isRecord(timer) && "unref" in timer && typeof timer.unref === "function") {
+        timer.unref();
+    }
+    return {
+        signal: controller.signal,
+        cleanup() {
+            clearTimeout(timer);
+        },
+    };
+}
+
+/**
+ * Pure-JS `AbortSignal` race backstop so unresponsive mocks or sockets cannot stall callers after abort.
+ * @template T
+ * @param {Promise<T>} promise
+ * @param {AbortSignal | undefined} signal
+ * @param {(reason: unknown) => void} [onAbort]
+ * @returns {Promise<T>}
+ */
+function raceAbort(promise, signal, onAbort) {
+    if (!signal) return promise;
+    if (signal.aborted) {
+        const reason = signal.reason ?? new DOMException("The operation was aborted.", "AbortError");
+        onAbort?.(reason);
+        return Promise.reject(reason);
+    }
+    return new Promise((resolve, reject) => {
+        const offAbort = on.target(
+            signal,
+            "abort",
+            () => {
+                const reason = signal.reason ?? new DOMException("The operation was aborted.", "AbortError");
+                onAbort?.(reason);
+                reject(reason);
+            },
+            { once: true },
+        );
+        promise.then(
+            (value) => {
+                offAbort();
+                resolve(value);
+            },
+            (error) => {
+                offAbort();
+                reject(error);
+            },
+        );
+    });
+}
+
+/**
+ * Bound both `fetch` response headers and `response.json()` body consumption under `deadlineSignal`.
+ * @param {string} url
+ * @param {RequestInit} init
+ * @param {typeof globalThis.fetch} fetchImpl
+ * @param {AbortSignal} deadlineSignal
+ * @returns {Promise<{ readonly ok: boolean, readonly status: number, readonly body: unknown }>}
+ */
+async function boundedFetchJson(url, init, fetchImpl, deadlineSignal) {
+    const response = await raceAbort(
+        fetchImpl(url, { ...init, signal: deadlineSignal }),
+        deadlineSignal,
+    );
+    if (!response.ok) {
+        void response.body?.cancel().catch(() => {});
+        return { ok: false, status: response.status, body: null };
+    }
+    const body = await raceAbort(
+        response.json(),
+        deadlineSignal,
+        (reason) => {
+            void response.body?.cancel(reason).catch(() => {});
+        },
+    );
+    return { ok: true, status: response.status, body };
+}
 
 /**
  * @param {"localStorage" | "sessionStorage"} target
@@ -50,9 +138,35 @@ function getStorage(target) {
     }
 }
 
+function closeGrantChannel() {
+    if (grantChannel === null) return;
+    try {
+        grantChannel.close();
+    } catch {
+        // Ignore already-closed channel errors.
+    }
+    grantChannel = null;
+}
+
+function ensurePageLifecycleListeners() {
+    if (lifecycleSubscribed || typeof window === "undefined" || typeof window.addEventListener !== "function") {
+        return;
+    }
+    lifecycleSubscribed = true;
+    on.target(window, "pagehide", () => {
+        closeGrantChannel();
+    });
+    on.target(window, "pageshow", (event) => {
+        if (/** @type {{ persisted?: boolean }} */ (event).persisted && grantListeners.size > 0) {
+            ensureGrantChannel();
+        }
+    });
+}
+
 function ensureGrantChannel() {
     if (grantChannel !== null) return grantChannel;
     if (typeof window === "undefined" || typeof BroadcastChannel !== "function") return null;
+    ensurePageLifecycleListeners();
     try {
         const channel = new BroadcastChannel(OIDC_GRANT_KEY);
         if ("unref" in channel && typeof channel.unref === "function") {
@@ -95,17 +209,35 @@ function notifyGrantListeners(broadcast) {
 }
 
 /**
- * @returns {{ request: <T>(name: string, callback: () => Promise<T>) => Promise<T> } | null}
+ * @typedef {{
+ *   request: <T>(
+ *     name: string,
+ *     optionsOrCallback: { signal?: AbortSignal } | (() => Promise<T>),
+ *     maybeCallback?: () => Promise<T>,
+ *   ) => Promise<T>,
+ * }} RefreshLockManager
+ */
+
+/**
+ * @returns {RefreshLockManager | null}
  */
 function resolveRefreshLocks() {
     try {
         const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
         return isRecord(locks) && typeof locks.request === "function"
-            ? /** @type {{ request: <T>(name: string, callback: () => Promise<T>) => Promise<T> }} */ (locks)
+            ? /** @type {RefreshLockManager} */ (/** @type {unknown} */ (locks))
             : null;
     } catch {
         return null;
     }
+}
+
+/**
+ * @param {RefreshLockManager} locks
+ */
+function supportsLockOptionsObject(locks) {
+    return (typeof globalThis.LockManager === "function" && locks instanceof globalThis.LockManager)
+        || locks.request.length >= 3;
 }
 
 /**
@@ -221,92 +353,116 @@ function writeStoredOidcGrant(grant) {
 }
 
 /**
- * Exchange a `refresh_token` under single-flight + Web Locks (`plurnk:oauth:refresh:<origin>`)
- * coordination so `/` (`plurnk-web`) and `/xr/` never race rotated refresh tokens.
+ * Exchange a `refresh_token` under single-flight + bounded Web Locks (`plurnk:oauth:refresh:<origin>`)
+ * coordination so `/` (`plurnk-web`) and `/xr/` never race rotated refresh tokens or deadlock across tabs.
  * @param {StoredOidcGrant} grant
- * @param {AbortSignal} [signal]
+ * @param {AbortSignal} [callerSignal]
+ * @param {{
+ *   readonly fetchImpl?: typeof globalThis.fetch,
+ *   readonly timeoutMs?: number,
+ * }} [options]
  * @returns {Promise<StoredOidcGrant | null>}
  */
-async function performRefresh(grant, signal) {
-    if (!grant.refreshToken || !grant.tokenEndpoint || !grant.clientId) return null;
+function performRefresh(grant, callerSignal, options = {}) {
+    if (callerSignal?.aborted) return Promise.reject(callerSignal.reason);
+    if (!grant.refreshToken || !grant.tokenEndpoint || !grant.clientId) return Promise.resolve(null);
+    const {
+        fetchImpl = globalThis.fetch,
+        timeoutMs = OIDC_HTTP_TIMEOUT_MS,
+    } = options;
     const staleRefresh = grant.refreshToken;
     const staleAccess = grant.accessToken;
     const origin = grant.acpOrigin;
     const flightKey = `${origin}:${staleRefresh}`;
-    const existing = refreshInFlight.get(flightKey);
-    if (existing) return await existing;
+    let flight = refreshInFlight.get(flightKey);
 
-    const executeRefresh = async () => {
-        const latest = readMatchingOidcGrant(origin);
-        if (latest !== null) {
-            const rotated = latest.accessToken !== staleAccess || latest.refreshToken !== staleRefresh;
-            const valid = latest.expiresAt === undefined || Date.now() + EXPIRY_MARGIN_MS < latest.expiresAt;
-            if (rotated && valid) return latest;
-        }
-        if (latest === null && (getStorage("localStorage")?.getItem(OIDC_GRANT_KEY) ?? null) === null) {
-            return null;
-        }
-        const activeGrant = latest ?? grant;
-        if (!activeGrant.refreshToken || !activeGrant.tokenEndpoint || !activeGrant.clientId) {
-            return null;
-        }
-
-        try {
-            const body = new URLSearchParams({
-                grant_type: "refresh_token",
-                refresh_token: activeGrant.refreshToken,
-                client_id: activeGrant.clientId,
-            });
-            const res = await fetch(activeGrant.tokenEndpoint, {
-                method: "POST",
-                headers: {
-                    accept: "application/json",
-                    "content-type": "application/x-www-form-urlencoded",
-                },
-                body,
-                cache: "no-store",
-                signal,
-            });
-            if (!res.ok) {
-                if (res.status === 400 || res.status === 401) clearStoredOidcState();
+    if (!flight) {
+        const flightDeadline = createDeadline(timeoutMs);
+        const executeRefresh = async () => {
+            if (flightDeadline.signal.aborted) return null;
+            const latest = readMatchingOidcGrant(origin);
+            if (latest !== null) {
+                const rotated = latest.accessToken !== staleAccess || latest.refreshToken !== staleRefresh;
+                const valid = latest.expiresAt === undefined || Date.now() + EXPIRY_MARGIN_MS < latest.expiresAt;
+                if (rotated && valid) return latest;
+            }
+            if (latest === null && (getStorage("localStorage")?.getItem(OIDC_GRANT_KEY) ?? null) === null) {
                 return null;
             }
-            const payload = await res.json();
-            if (!isRecord(payload)) return null;
-            const accessToken = selectOidcBearerToken(payload);
-            if (accessToken === null) return null;
-            const expiresAt = resolveTokenExpiresAt(payload.expires_in, accessToken);
-            const nextRefresh = typeof payload.refresh_token === "string" && payload.refresh_token.trim() !== ""
-                ? payload.refresh_token.trim()
-                : activeGrant.refreshToken;
-            /** @type {StoredOidcGrant} */
-            const updated = {
-                ...activeGrant,
-                accessToken,
-                ...(nextRefresh ? { refreshToken: nextRefresh } : {}),
-                ...(expiresAt !== undefined ? { expiresAt } : {}),
-            };
-            writeStoredOidcGrant(updated);
-            return updated;
-        } catch {
-            return null;
-        }
-    };
-
-    const task = (async () => {
-        try {
-            const locks = resolveRefreshLocks();
-            if (locks !== null) {
-                return await locks.request(`${OIDC_REFRESH_LOCK_PREFIX}${origin}`, executeRefresh);
+            const activeGrant = latest ?? grant;
+            if (!activeGrant.refreshToken || !activeGrant.tokenEndpoint || !activeGrant.clientId) {
+                return null;
             }
-            return await executeRefresh();
-        } finally {
-            refreshInFlight.delete(flightKey);
-        }
-    })();
 
-    refreshInFlight.set(flightKey, task);
-    return await task;
+            try {
+                const body = new URLSearchParams({
+                    grant_type: "refresh_token",
+                    refresh_token: activeGrant.refreshToken,
+                    client_id: activeGrant.clientId,
+                });
+                const res = await boundedFetchJson(
+                    activeGrant.tokenEndpoint,
+                    {
+                        method: "POST",
+                        headers: {
+                            accept: "application/json",
+                            "content-type": "application/x-www-form-urlencoded",
+                        },
+                        body,
+                        cache: "no-store",
+                    },
+                    fetchImpl,
+                    flightDeadline.signal,
+                );
+                if (!res.ok) {
+                    if (res.status === 400 || res.status === 401) clearStoredOidcState();
+                    return null;
+                }
+                const payload = res.body;
+                if (!isRecord(payload)) return null;
+                const accessToken = selectOidcBearerToken(payload);
+                if (accessToken === null) return null;
+                const expiresAt = resolveTokenExpiresAt(payload.expires_in, accessToken);
+                const nextRefresh = typeof payload.refresh_token === "string" && payload.refresh_token.trim() !== ""
+                    ? payload.refresh_token.trim()
+                    : activeGrant.refreshToken;
+                /** @type {StoredOidcGrant} */
+                const updated = {
+                    ...activeGrant,
+                    accessToken,
+                    ...(nextRefresh ? { refreshToken: nextRefresh } : {}),
+                    ...(expiresAt !== undefined ? { expiresAt } : {}),
+                };
+                writeStoredOidcGrant(updated);
+                return updated;
+            } catch {
+                return null;
+            }
+        };
+
+        const locks = resolveRefreshLocks();
+        const lockName = `${OIDC_REFRESH_LOCK_PREFIX}${origin}`;
+        const runLocked = () => {
+            if (locks === null) return executeRefresh();
+            if (supportsLockOptionsObject(locks)) {
+                return raceAbort(
+                    locks.request(lockName, { signal: flightDeadline.signal }, executeRefresh),
+                    flightDeadline.signal,
+                );
+            }
+            return raceAbort(locks.request(lockName, executeRefresh), flightDeadline.signal);
+        };
+
+        flight = runLocked()
+            .catch(() => null)
+            .finally(() => {
+                flightDeadline.cleanup();
+                refreshInFlight.delete(flightKey);
+            });
+        refreshInFlight.set(flightKey, flight);
+    }
+
+    return raceAbort(flight, callerSignal);
 }
 
 /**
@@ -323,9 +479,13 @@ export function resolveNotificationsOrigin(notificationsUrl) {
  * Loopback and cookie-authenticated deployments return `{}` with zero network preflight.
  * @param {string} notificationsUrl
  * @param {AbortSignal} [signal]
+ * @param {{
+ *   readonly fetchImpl?: typeof globalThis.fetch,
+ *   readonly timeoutMs?: number,
+ * }} [options]
  * @returns {Promise<Record<string, string>>}
  */
-export async function resolveWatchHeaders(notificationsUrl, signal) {
+export async function resolveWatchHeaders(notificationsUrl, signal, options) {
     signal?.throwIfAborted();
     const targetOrigin = resolveNotificationsOrigin(notificationsUrl);
     const grant = readMatchingOidcGrant(targetOrigin);
@@ -341,7 +501,7 @@ export async function resolveWatchHeaders(notificationsUrl, signal) {
         return {};
     }
 
-    const refreshed = await performRefresh(grant, signal);
+    const refreshed = await performRefresh(grant, signal, options);
     signal?.throwIfAborted();
     return refreshed ? { Authorization: `Bearer ${refreshed.accessToken}` } : {};
 }
@@ -349,13 +509,17 @@ export async function resolveWatchHeaders(notificationsUrl, signal) {
 /**
  * Attempt an explicit OIDC `refresh_token` exchange after an unexpected `401` on `GET /notifications`.
  * @param {string} notificationsUrl
+ * @param {{
+ *   readonly fetchImpl?: typeof globalThis.fetch,
+ *   readonly timeoutMs?: number,
+ * }} [options]
  * @returns {Promise<boolean>}
  */
-export async function tryRefreshAfterUnauthorized(notificationsUrl) {
+export async function tryRefreshAfterUnauthorized(notificationsUrl, options) {
     const targetOrigin = resolveNotificationsOrigin(notificationsUrl);
     const grant = readMatchingOidcGrant(targetOrigin);
     if (!grant) return false;
-    const refreshed = await performRefresh(grant);
+    const refreshed = await performRefresh(grant, undefined, options).catch(() => null);
     return refreshed !== null;
 }
 
@@ -390,6 +554,7 @@ function isAllowedOAuthUrl(urlStr) {
  * @param {{
  *   readonly returnTo?: string,
  *   readonly fetchImpl?: typeof globalThis.fetch,
+ *   readonly timeoutMs?: number,
  *   readonly navigate?: (url: string) => void,
  * }} [options]
  * @returns {Promise<string>}
@@ -398,6 +563,7 @@ export async function beginSignInHandoff(notificationsUrl, options = {}) {
     const {
         returnTo = "/xr/",
         fetchImpl = globalThis.fetch,
+        timeoutMs = OIDC_HTTP_TIMEOUT_MS,
         navigate = (url) => {
             if (typeof window !== "undefined") window.location.assign(url);
         },
@@ -405,14 +571,20 @@ export async function beginSignInHandoff(notificationsUrl, options = {}) {
 
     const acpOrigin = resolveNotificationsOrigin(notificationsUrl);
     const webOrigin = typeof window !== "undefined" ? window.location.origin : acpOrigin;
+    const handoffDeadline = createDeadline(timeoutMs);
 
     try {
-        const prmRes = await fetchImpl(`${acpOrigin}/.well-known/oauth-protected-resource`, {
-            headers: { accept: "application/json" },
-            cache: "no-store",
-        });
+        const prmRes = await boundedFetchJson(
+            `${acpOrigin}/.well-known/oauth-protected-resource`,
+            {
+                headers: { accept: "application/json" },
+                cache: "no-store",
+            },
+            fetchImpl,
+            handoffDeadline.signal,
+        );
         if (prmRes.ok) {
-            const prm = await prmRes.json();
+            const prm = prmRes.body;
             const servers = isRecord(prm) && Array.isArray(prm.authorization_servers)
                 ? prm.authorization_servers.filter((s) => typeof s === "string" && isAllowedOAuthUrl(s))
                 : [];
@@ -431,12 +603,17 @@ export async function beginSignInHandoff(notificationsUrl, options = {}) {
                     ];
 
                 for (const metaUrl of candidateUrls) {
-                    const asRes = await fetchImpl(metaUrl, {
-                        headers: { accept: "application/json" },
-                        cache: "no-store",
-                    });
+                    const asRes = await boundedFetchJson(
+                        metaUrl,
+                        {
+                            headers: { accept: "application/json" },
+                            cache: "no-store",
+                        },
+                        fetchImpl,
+                        handoffDeadline.signal,
+                    );
                     if (!asRes.ok) continue;
-                    const asMeta = await asRes.json();
+                    const asMeta = asRes.body;
                     if (
                         !isRecord(asMeta)
                         || typeof asMeta.issuer !== "string"
@@ -499,6 +676,8 @@ export async function beginSignInHandoff(notificationsUrl, options = {}) {
         }
     } catch {
         // Fall through to root `/` sign-in handoff.
+    } finally {
+        handoffDeadline.cleanup();
     }
 
     navigate("/");
@@ -516,5 +695,8 @@ export function onOidcGrantStorageChange(handler) {
     grantListeners.add(handler);
     return () => {
         grantListeners.delete(handler);
+        if (grantListeners.size === 0) {
+            closeGrantChannel();
+        }
     };
 }

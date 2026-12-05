@@ -49,6 +49,7 @@ async function startMountedServer(xrModule, credentials) {
         origin: `http://127.0.0.1:${addr.port}`,
         async close() {
             await xrModule.close?.();
+            server.closeAllConnections();
             await new Promise((resolve, reject) => server.close((err) => (err ? reject(err) : resolve(undefined))));
         },
     };

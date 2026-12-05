@@ -61,6 +61,12 @@ export function connectWatchPlane({ notificationsUrl, onConnectionChange, onUpda
                     setConnection("disconnected");
                     return;
                 }
+                if (payload.event === "service/hibernating") {
+                    instance.close();
+                    stream = null;
+                    setConnection("disconnected");
+                    return;
+                }
                 const outcome = reduceWatchEnvelope(watchState, payload);
                 watchState = outcome.state;
                 if (outcome.resyncRequired) {
@@ -116,6 +122,7 @@ export function connectWatchPlane({ notificationsUrl, onConnectionChange, onUpda
             if (disposed) return;
             stream?.close();
             stream = null;
+            setConnection("disconnected");
         })
         : () => {};
 
