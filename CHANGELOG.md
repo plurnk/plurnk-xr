@@ -1,5 +1,13 @@
 # @plurnk/plurnk-xr
 
+## 1.0.4
+
+> Bare `#N` issue citations reference our development forge rather than GitHub issues; open bug reports and questions on [GitHub issues](https://github.com/plurnk/plurnk-xr/issues).
+
+### Patch Changes
+
+- **Bounded OIDC refresh/Web-Lock deadlines & Watch Plane alignment (`#14`, `#15`, `#16`):** Bound OIDC token HTTP and Web Lock waits under `@plurnk/plurnk-contracts` `^12.1.0` `BrowserOAuthClientOptions.timeoutMs` with isolated caller `AbortSignal` handling, clean up Watch Plane SSE subscriptions on teardown, and unify `deps-waivers.json`, version-range grammar, `allowScripts`, and `@plurnk/plurnk-meta` `^4.2.0` policy checks.
+
 ## 1.0.3
 
 > Bare `#N` issue citations reference our development forge rather than GitHub issues; open bug reports and questions on [GitHub issues](https://github.com/plurnk/plurnk-xr/issues).
