@@ -337,4 +337,32 @@ test("{§xr-watch-plane} projectActiveOverview retains active unreplied sessions
     assert.equal(wokenMaterialized.state.omitted, 2);
     assert.equal(wokenMaterialized.state.sessions.get("1:999")?.name, "woken-historical");
     assert.equal(wokenMaterialized.cues[0]?.address, "office#woken-historical");
+
+    // Open a gate on workspace 1 and verify workspace/deleted purges workspace, sessions, and pinned gates
+    const withGate = reduceWatchEnvelope(wokenMaterialized.state, {
+        id: 23,
+        event: "loop/interaction",
+        timestamp: 2200,
+        workspaceId: 1,
+        sessionId: 999,
+        data: {
+            interactionId: 77,
+            sessionId: 999,
+            request: { toolName: "ask", message: "Approve?" },
+        },
+    });
+    assert.equal(withGate.state.gates.size, 1);
+
+    const deletedWs = reduceWatchEnvelope(withGate.state, {
+        id: 24,
+        event: "workspace/deleted",
+        timestamp: 2300,
+        workspaceId: 1,
+        sessionId: null,
+        data: { id: 1 },
+    });
+    assert.equal(deletedWs.changed, true);
+    assert.equal(deletedWs.state.workspaces.has(1), false);
+    assert.equal(deletedWs.state.sessions.size, 0);
+    assert.equal(deletedWs.state.gates.size, 0);
 });

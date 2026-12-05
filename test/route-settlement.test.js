@@ -98,6 +98,7 @@ test("{§xr-route-settlement} stop refuses new requests with 503 Problem JSON wh
         assert.equal(closeSettled, true);
         assert.equal(closedAssets, true);
     } finally {
+        server.closeAllConnections();
         await new Promise((resolve) => server.close(() => resolve(undefined)));
     }
 });
