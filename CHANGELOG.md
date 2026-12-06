@@ -1,5 +1,13 @@
 # @plurnk/plurnk-xr
 
+## 1.0.5
+
+> Bare `#N` issue citations reference our development forge rather than GitHub issues; open bug reports and questions on [GitHub issues](https://github.com/plurnk/plurnk/issues).
+
+### Patch Changes
+
+- **Dependencies & public issue tracker alignment (`#17`, `#18`):** Upgrade `on_the_money` to `^0.18.0`, bump `@plurnk/plurnk-meta` (`^4.3.0`) and `@plurnk/plurnk-contracts` (`^12.2.0`) floors for `@plurnk/plurnk-service` `11.2.0`, and point `bugs.url` to the unified public issue tracker (`https://github.com/plurnk/plurnk/issues`).
+
 ## 1.0.4
 
 > Bare `#N` issue citations reference our development forge rather than GitHub issues; open bug reports and questions on [GitHub issues](https://github.com/plurnk/plurnk-xr/issues).

@@ -1,6 +1,6 @@
 {
     "name": "@plurnk/plurnk-xr",
-    "version": "1.0.4",
+    "version": "1.0.5",
     "description": "Optional Plurnk daemon module providing a passive WebXR and spatial-audio peripheral awareness surface at /xr.",
     "type": "module",
     "license": "MIT",
@@ -13,7 +13,7 @@
         "url": "git+https://github.com/plurnk/plurnk-xr.git"
     },
     "bugs": {
-        "url": "https://github.com/plurnk/plurnk-xr/issues"
+        "url": "https://github.com/plurnk/plurnk/issues"
     },
     "publishConfig": {
         "access": "public"
@@ -44,10 +44,10 @@
         "LICENSE"
     ],
     "dependencies": {
-        "@plurnk/plurnk-meta": "^4.2.0"
+        "@plurnk/plurnk-meta": "^4.3.0"
     },
     "peerDependencies": {
-        "@plurnk/plurnk-contracts": "^12.1.0",
+        "@plurnk/plurnk-contracts": "^12.2.0",
         "@plurnk/plurnk-modules": "^5.2.0"
     },
     "devDependencies": {
