@@ -60,10 +60,12 @@ import { formatSessionAddress, isActiveLifecycle, isRecord, watchSessionKey } fr
  *   readonly id: string,
  *   readonly pinned: boolean,
  *   readonly tone: "gate" | "reply" | "completed" | "failed" | "notice",
+ *   readonly anchorNodeId: string | null,
  *   readonly address: string,
  *   readonly text: string,
  *   readonly swatch: import("./palette.js").PaletteSwatch,
  *   readonly position: Vec3,
+ *   readonly createdAtMs: number | null,
  *   readonly expiresAtMs: number | null,
  * }} SpatialCallout
  */
@@ -188,7 +190,7 @@ export function createPeripheralTopology({
 
     /** @type {Map<string, number>} */
     const lastPulseAtBySessionKey = new Map();
-    /** @type {Array<{ id: string, tone: "reply" | "completed" | "failed" | "notice", workspaceId: number | null, sessionKey: string | null, address: string, text: string, expiresAtMs: number }>} */
+    /** @type {Array<{ id: string, tone: "reply" | "completed" | "failed" | "notice", workspaceId: number | null, sessionKey: string | null, address: string, text: string, createdAtMs: number, expiresAtMs: number }>} */
     const transientCallouts = [];
     let nextCalloutSeq = 1;
 
@@ -273,6 +275,7 @@ export function createPeripheralTopology({
             sessionKey,
             address,
             text,
+            createdAtMs: nowMs,
             expiresAtMs: nowMs + calloutMs,
         });
     }
@@ -484,21 +487,28 @@ export function createPeripheralTopology({
 
         const openGates = [...state.gates.values()].filter((g) => activeWsIds.has(g.workspaceId));
 
+        // {§xr-world-callouts} Project pinned human gates and TTL-bounded transient callouts onto peripheral anchors.
         /** @type {SpatialCallout[]} */
         const callouts = [];
         if (visibilityMode !== "off") {
+            const fallbackPos = cylindricalToCartesian(
+                WING_SLOT_DEGREES[0] * DEG_TO_RAD,
+                DEFAULT_HUB_ELEVATION_M + 0.18,
+                DEFAULT_HUB_RADIUS_M,
+            );
             for (const gate of openGates) {
                 const anchorNode = sessionNodesByKey.get(watchSessionKey(gate.workspaceId, gate.sessionId))
                     ?? workspaceNodesById.get(gate.workspaceId);
-                const fallbackPos = cylindricalToCartesian(0, DEFAULT_HUB_ELEVATION_M, DEFAULT_HUB_RADIUS_M);
                 callouts.push(Object.freeze({
                     id: `gate:${gate.key}`,
                     pinned: true,
                     tone: "gate",
+                    anchorNodeId: anchorNode?.id ?? null,
                     address: gate.address,
                     text: gate.summary,
                     swatch: SEMANTIC_PALETTE.gate,
                     position: anchorNode?.position ?? fallbackPos,
+                    createdAtMs: null,
                     expiresAtMs: null,
                 }));
             }
@@ -509,15 +519,16 @@ export function createPeripheralTopology({
                 const swatch = item.tone === "failed"
                     ? SEMANTIC_PALETTE.failed
                     : (anchorNode?.swatch ?? SEMANTIC_PALETTE.gate);
-                const fallbackPos = cylindricalToCartesian(0, DEFAULT_HUB_ELEVATION_M, DEFAULT_HUB_RADIUS_M);
                 callouts.push(Object.freeze({
                     id: item.id,
                     pinned: false,
                     tone: item.tone,
+                    anchorNodeId: anchorNode?.id ?? null,
                     address: item.address,
                     text: item.text,
                     swatch,
                     position: anchorNode?.position ?? fallbackPos,
+                    createdAtMs: item.createdAtMs,
                     expiresAtMs: item.expiresAtMs,
                 }));
             }

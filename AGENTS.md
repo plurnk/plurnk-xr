@@ -25,7 +25,7 @@ before editing the 2D airlock in `xr/`.
   Plurnk mascot + `[Enter VR]` `[Enter AR]`) and Watch SSE transport.
   `xr/engine/` holds pure DOM-free, OTM-free JavaScript (`palette.js`,
   `watch-records.js`, `watch-store.js`, `topology.js`, `posture.js`, `audio.js`,
-  `constellation-math.js`, `xr-input.js`, `xr-renderer.js`); never route
+  `constellation-math.js`, `xr-callouts.js`, `xr-input.js`, `xr-renderer.js`); never route
   structured session graphs or 72–120 Hz render/audio loops through DOM
   attributes or `MutationObserver`.
 - **Non-mutating periphery:** Never open URLs, submit prompts, or mutate consent

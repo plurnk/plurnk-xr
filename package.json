@@ -73,7 +73,7 @@
         "build": "npm run build:clean && npm run build:dist",
         "deps:check": "node scripts/deps-check.mjs",
         "test:lint": "plurnk-spec-check && npm run deps:check && tsc && tsc -p tsconfig.browser.json && tsc -p tsconfig.test.json && eslint . && otm-lint --check xr && stylelint 'xr/styles/*.css'",
-        "test:unit": "node --env-file=.env.defaults --test --test-timeout=60000 --test-force-exit test/module.test.js test/route-settlement.test.js test/build.test.js test/watch-store.test.js test/topology.test.js test/audio.test.js test/constellation-math.test.js test/xr-input.test.js test/xr-renderer.test.js test/watch-client.test.js test/launch-shell.test.js test/package.test.js",
+        "test:unit": "node --env-file=.env.defaults --test --test-timeout=60000 --test-force-exit test/module.test.js test/route-settlement.test.js test/build.test.js test/watch-store.test.js test/topology.test.js test/audio.test.js test/constellation-math.test.js test/xr-callouts.test.js test/xr-input.test.js test/xr-renderer.test.js test/watch-client.test.js test/launch-shell.test.js test/package.test.js",
         "test": "npm run build && npm run test:lint && npm run test:unit",
         "deps:drift": "node scripts/deps-drift.mjs",
         "release:gate": "npm run deps:drift",

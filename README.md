@@ -8,8 +8,8 @@ Primary engineering work—reading diffs, writing prompts, running terminals, an
 
 | Mode / Control | Behavior |
 | :--- | :--- |
-| **`Enter AR` (`immersive-ar`)** | Transparent passthrough peripheral orbs, `work`/`fork` child satellites, gradient tethers, and head-tracked HRTF audio behind floating 2D windows (Meta Quest Horizon OS Seamless Multitasking, Android XR). |
-| **`Enter VR` (`immersive-vr`)** | Calm dark-horizon (`#050807`) peripheral constellation + head-tracked HRTF audio (Apple Vision Pro, VR headsets). |
+| **`Enter AR` (`immersive-ar`)** | Transparent passthrough peripheral orbs, `work`/`fork` child satellites, gradient tethers, Pop-Up `<workspace>#<session>` callout cards, and head-tracked HRTF audio behind floating 2D windows (Meta Quest Horizon OS Seamless Multitasking, Android XR). |
+| **`Enter VR` (`immersive-vr`)** | Calm dark-horizon (`#050807`) peripheral constellation, Pop-Up `<workspace>#<session>` callout cards, and head-tracked HRTF audio (Apple Vision Pro, VR headsets). |
 | **Controller Trigger + Thumbstick** | Grab a workspace hub to move its tethered session subtree and HRTF `PannerNode`s rigidly, or grab an individual session bubble (`tracked-pointer` controllers while `visibilityState === "visible"`). |
 | **Controller `X`/`A` · `Y`/`B`** | `X`/`A` cycles constellation visibility (`on -> passive -> off`); `Y`/`B` toggles master audio mute. |
 

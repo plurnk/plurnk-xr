@@ -1,6 +1,7 @@
 /**
- * {§xr-constellation-renderer} Direct WebXR + WebGL2 stereo renderer driving instanced
- * SDF sphere billboards and gradient tether filaments with zero third-party 3D libraries.
+ * {§xr-constellation-renderer} {§xr-world-callouts} Direct WebXR + WebGL2 stereo renderer driving
+ * instanced SDF sphere billboards, gradient tether filaments, and procedural OffscreenCanvas
+ * Pop-Up Video callout quads with zero third-party 3D libraries.
  */
 
 import {
@@ -13,10 +14,19 @@ import {
 } from "./constellation-math.js";
 import { SEMANTIC_PALETTE } from "./palette.js";
 import { DEFAULT_HUB_ELEVATION_M } from "./topology.js";
+import {
+    CALLOUT_HEIGHT_M,
+    CALLOUT_WIDTH_M,
+    DEFAULT_MAX_CALLOUT_TEXTURES,
+    createCalloutTextureCache,
+    defaultCreateCalloutSurface,
+    layoutCallouts,
+} from "./xr-callouts.js";
 
 /** @typedef {import("./topology.js").PeripheralWorldFrame} PeripheralWorldFrame */
 /** @typedef {import("./watch-store.js").SalienceCue} SalienceCue */
 /** @typedef {import("./posture.js").XrSystemLike} XrSystemLike */
+/** @typedef {import("./xr-callouts.js").CalloutCanvasSurface} CalloutCanvasSurface */
 
 /**
  * @typedef {{
@@ -59,6 +69,9 @@ import { DEFAULT_HUB_ELEVATION_M } from "./topology.js";
  *   end: () => Promise<void>,
  * }} XrRenderSessionLike
  */
+
+const GL_TEXTURE_2D = 0x0de1;
+const GL_TEXTURE0 = 0x84c0;
 
 const ORB_VERTEX_SHADER = `#version 300 es
 precision highp float;
@@ -168,6 +181,46 @@ void main() {
 }
 `;
 
+const CALLOUT_VERTEX_SHADER = `#version 300 es
+precision highp float;
+
+layout(location = 0) in vec2 a_quad;
+
+uniform mat4 u_viewProj;
+uniform vec3 u_center;
+uniform vec3 u_camRight;
+uniform vec3 u_camUp;
+uniform vec2 u_size;
+
+out vec2 v_uv;
+
+void main() {
+    v_uv = vec2(a_quad.x + 0.5, 0.5 - a_quad.y);
+    vec3 worldPos = u_center
+        + u_camRight * (a_quad.x * u_size.x)
+        + u_camUp * (a_quad.y * u_size.y);
+    gl_Position = u_viewProj * vec4(worldPos, 1.0);
+}
+`;
+
+const CALLOUT_FRAGMENT_SHADER = `#version 300 es
+precision highp float;
+
+in vec2 v_uv;
+
+uniform sampler2D u_tex;
+uniform float u_opacity;
+
+out vec4 fragColor;
+
+void main() {
+    vec4 texel = texture(u_tex, v_uv);
+    float a = clamp(texel.a * u_opacity, 0.0, 1.0);
+    if (a <= 0.002) discard;
+    fragColor = vec4(texel.rgb * u_opacity, a);
+}
+`;
+
 /**
  * @param {WebGL2RenderingContext} gl
  * @param {number} type
@@ -263,13 +316,17 @@ function defaultCreateXrLayer(session, gl) {
 }
 
 /**
- * {§xr-constellation-renderer} Create the direct WebXR + WebGL2 constellation session driver.
+ * {§xr-constellation-renderer} {§xr-world-callouts} Create the direct WebXR + WebGL2 constellation session driver.
  * @param {{
  *   readonly xr?: XrSystemLike | null,
  *   readonly audio: ReturnType<typeof import("./audio.js").createSpatialAudioEngine>,
  *   readonly controllerInput: ReturnType<typeof import("./xr-input.js").createXrControllerInput>,
  *   readonly getWorldFrame: (nowMs: number) => PeripheralWorldFrame,
+ *   readonly calloutMs?: number,
+ *   readonly maxCalloutTextures?: number,
+ *   readonly now?: () => number,
  *   readonly createGlContext?: () => WebGL2RenderingContext | null,
+ *   readonly createCalloutSurface?: (widthPx: number, heightPx: number) => CalloutCanvasSurface | null,
  *   readonly createXrLayer?: (session: XrRenderSessionLike, gl: WebGL2RenderingContext) => XrWebGlLayerLike,
  *   readonly createRigidTransform?: (position: { readonly x: number, readonly y: number, readonly z: number }) => unknown,
  *   readonly onSessionModeChange?: (mode: "immersive-ar" | "immersive-vr" | null) => void,
@@ -280,7 +337,11 @@ export function createXrConstellationRenderer({
     audio,
     controllerInput,
     getWorldFrame,
+    calloutMs = 8000,
+    maxCalloutTextures = DEFAULT_MAX_CALLOUT_TEXTURES,
+    now = Date.now,
     createGlContext = defaultCreateGlContext,
+    createCalloutSurface = defaultCreateCalloutSurface,
     createXrLayer = defaultCreateXrLayer,
     createRigidTransform = defaultCreateRigidTransform,
     onSessionModeChange,
@@ -303,6 +364,7 @@ export function createXrConstellationRenderer({
      *   readonly gl: WebGL2RenderingContext,
      *   readonly orbProgram: WebGLProgram,
      *   readonly orbVao: WebGLVertexArrayObject | null,
+     *   readonly orbQuadBuf: WebGLBuffer | null,
      *   readonly orbInstanceBuf: WebGLBuffer | null,
      *   readonly orbUniforms: {
      *     readonly viewProj: WebGLUniformLocation | null,
@@ -316,6 +378,19 @@ export function createXrConstellationRenderer({
      *   readonly lineVao: WebGLVertexArrayObject | null,
      *   readonly lineBuf: WebGLBuffer | null,
      *   readonly lineViewProj: WebGLUniformLocation | null,
+     *   readonly calloutProgram: WebGLProgram,
+     *   readonly calloutVao: WebGLVertexArrayObject | null,
+     *   readonly calloutQuadBuf: WebGLBuffer | null,
+     *   readonly calloutUniforms: {
+     *     readonly viewProj: WebGLUniformLocation | null,
+     *     readonly center: WebGLUniformLocation | null,
+     *     readonly camRight: WebGLUniformLocation | null,
+     *     readonly camUp: WebGLUniformLocation | null,
+     *     readonly size: WebGLUniformLocation | null,
+     *     readonly tex: WebGLUniformLocation | null,
+     *     readonly opacity: WebGLUniformLocation | null,
+     *   },
+     *   readonly calloutCache: ReturnType<typeof createCalloutTextureCache>,
      * } | null}
      */
     let gpu = null;
@@ -327,6 +402,7 @@ export function createXrConstellationRenderer({
 
         const orbProgram = linkProgram(gl, ORB_VERTEX_SHADER, ORB_FRAGMENT_SHADER);
         const lineProgram = linkProgram(gl, LINE_VERTEX_SHADER, LINE_FRAGMENT_SHADER);
+        const calloutProgram = linkProgram(gl, CALLOUT_VERTEX_SHADER, CALLOUT_FRAGMENT_SHADER);
 
         // Quad triangle strip covering [-1.35, 1.35]^2 so outer SDF halo never clips cleanly
         const quadVertices = new Float32Array([
@@ -337,11 +413,11 @@ export function createXrConstellationRenderer({
         ]);
 
         const orbVao = gl.createVertexArray();
-        const quadBuf = gl.createBuffer();
+        const orbQuadBuf = gl.createBuffer();
         const orbInstanceBuf = gl.createBuffer();
 
         gl.bindVertexArray(orbVao);
-        gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+        gl.bindBuffer(gl.ARRAY_BUFFER, orbQuadBuf);
         gl.bufferData(gl.ARRAY_BUFFER, quadVertices, gl.STATIC_DRAW);
         gl.enableVertexAttribArray(0);
         gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 8, 0);
@@ -379,12 +455,29 @@ export function createXrConstellationRenderer({
         gl.enableVertexAttribArray(1);
         gl.vertexAttribPointer(1, 4, gl.FLOAT, false, lineStride, 12);
 
+        // Unit [-0.5, 0.5]^2 billboard quad for procedural OffscreenCanvas callout cards
+        const calloutQuadVertices = new Float32Array([
+            -0.5, -0.5,
+            0.5, -0.5,
+            -0.5, 0.5,
+            0.5, 0.5,
+        ]);
+        const calloutVao = gl.createVertexArray();
+        const calloutQuadBuf = gl.createBuffer();
+
+        gl.bindVertexArray(calloutVao);
+        gl.bindBuffer(gl.ARRAY_BUFFER, calloutQuadBuf);
+        gl.bufferData(gl.ARRAY_BUFFER, calloutQuadVertices, gl.STATIC_DRAW);
+        gl.enableVertexAttribArray(0);
+        gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 8, 0);
+
         gl.bindVertexArray(null);
 
         gpu = {
             gl,
             orbProgram,
             orbVao,
+            orbQuadBuf,
             orbInstanceBuf,
             orbUniforms: {
                 viewProj: gl.getUniformLocation(orbProgram, "u_viewProj"),
@@ -398,6 +491,23 @@ export function createXrConstellationRenderer({
             lineVao,
             lineBuf,
             lineViewProj: gl.getUniformLocation(lineProgram, "u_viewProj"),
+            calloutProgram,
+            calloutVao,
+            calloutQuadBuf,
+            calloutUniforms: {
+                viewProj: gl.getUniformLocation(calloutProgram, "u_viewProj"),
+                center: gl.getUniformLocation(calloutProgram, "u_center"),
+                camRight: gl.getUniformLocation(calloutProgram, "u_camRight"),
+                camUp: gl.getUniformLocation(calloutProgram, "u_camUp"),
+                size: gl.getUniformLocation(calloutProgram, "u_size"),
+                tex: gl.getUniformLocation(calloutProgram, "u_tex"),
+                opacity: gl.getUniformLocation(calloutProgram, "u_opacity"),
+            },
+            calloutCache: createCalloutTextureCache({
+                gl,
+                createSurface: createCalloutSurface,
+                maxEntries: maxCalloutTextures,
+            }),
         };
         return gpu;
     }
@@ -499,7 +609,7 @@ export function createXrConstellationRenderer({
 
                 const dtSec = prevTimeMs < 0 ? 0 : Math.min(0.25, Math.max(0, (timeMs - prevTimeMs) / 1000));
                 prevTimeMs = timeMs;
-                const nowMs = Date.now();
+                const nowMs = now();
 
                 let worldFrame = getWorldFrame(nowMs);
                 const inputStep = controllerInput.update({
@@ -517,7 +627,8 @@ export function createXrConstellationRenderer({
                 const viewerPose = xrFrame.getViewerPose(refSpace);
                 if (!viewerPose) return;
 
-                audio.setListenerPose(extractListenerPose(viewerPose.transform.matrix));
+                const listenerPose = extractListenerPose(viewerPose.transform.matrix);
+                audio.setListenerPose(listenerPose);
 
                 const cuesForStep = pendingCues;
                 pendingCues = [];
@@ -531,6 +642,30 @@ export function createXrConstellationRenderer({
                     pointerRay: inputStep.pointerRay,
                 });
 
+                const calloutPlacements = worldFrame.callouts.length > 0
+                    ? layoutCallouts({
+                        callouts: worldFrame.callouts,
+                        nodeAnchors: packed.nodeAnchors,
+                        viewerPosition: listenerPose.position,
+                        nowMs,
+                        calloutMs,
+                        widthM: CALLOUT_WIDTH_M,
+                        heightM: CALLOUT_HEIGHT_M,
+                    })
+                    : [];
+
+                /** @type {Array<{ readonly placement: import("./xr-callouts.js").CalloutQuadPlacement, readonly texture: WebGLTexture }>} */
+                const drawableCallouts = [];
+                if (calloutPlacements.length > 0) {
+                    const activeCalloutIds = new Set(calloutPlacements.map((p) => p.callout.id));
+                    for (const placement of calloutPlacements) {
+                        const texture = readyGpu.calloutCache.acquire(placement.callout, activeCalloutIds);
+                        if (texture !== null) {
+                            drawableCallouts.push({ placement, texture });
+                        }
+                    }
+                }
+
                 const { gl } = readyGpu;
                 const activeLayer = rawSession.renderState?.baseLayer ?? layer;
                 gl.bindFramebuffer(gl.FRAMEBUFFER, activeLayer.framebuffer);
@@ -542,7 +677,9 @@ export function createXrConstellationRenderer({
                 }
                 gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
-                if (packed.orbCount === 0 && packed.lineVertexCount === 0) return;
+                if (packed.orbCount === 0 && packed.lineVertexCount === 0 && drawableCallouts.length === 0) {
+                    return;
+                }
 
                 gl.enable(gl.BLEND);
                 gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -560,6 +697,7 @@ export function createXrConstellationRenderer({
 
                 const gateRgb = SEMANTIC_PALETTE.gate.rgb;
                 const failRgb = SEMANTIC_PALETTE.failed.rgb;
+                const texTarget = gl.TEXTURE_2D ?? GL_TEXTURE_2D;
 
                 for (const view of viewerPose.views) {
                     const vp = activeLayer.getViewport(view);
@@ -585,6 +723,45 @@ export function createXrConstellationRenderer({
                         gl.uniform3f(readyGpu.orbUniforms.failRgb, failRgb[0], failRgb[1], failRgb[2]);
                         gl.bindVertexArray(readyGpu.orbVao);
                         gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, packed.orbCount);
+                    }
+
+                    if (drawableCallouts.length > 0) {
+                        gl.useProgram(readyGpu.calloutProgram);
+                        gl.uniformMatrix4fv(readyGpu.calloutUniforms.viewProj, false, viewProj);
+                        gl.activeTexture?.(gl.TEXTURE0 ?? GL_TEXTURE0);
+                        gl.uniform1i?.(readyGpu.calloutUniforms.tex, 0);
+                        gl.bindVertexArray(readyGpu.calloutVao);
+
+                        for (const { placement, texture } of drawableCallouts) {
+                            gl.bindTexture?.(texTarget, texture);
+                            gl.uniform3f(
+                                readyGpu.calloutUniforms.center,
+                                placement.center.x,
+                                placement.center.y,
+                                placement.center.z,
+                            );
+                            gl.uniform3f(
+                                readyGpu.calloutUniforms.camRight,
+                                placement.right.x,
+                                placement.right.y,
+                                placement.right.z,
+                            );
+                            gl.uniform3f(
+                                readyGpu.calloutUniforms.camUp,
+                                placement.up.x,
+                                placement.up.y,
+                                placement.up.z,
+                            );
+                            gl.uniform2f?.(
+                                readyGpu.calloutUniforms.size,
+                                placement.widthM,
+                                placement.heightM,
+                            );
+                            gl.uniform1f(readyGpu.calloutUniforms.opacity, placement.opacity);
+                            gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+                        }
+
+                        gl.bindTexture?.(texTarget, null);
                     }
                 }
 
@@ -618,6 +795,21 @@ export function createXrConstellationRenderer({
     async function dispose() {
         disposed = true;
         await exitSession();
+        if (gpu !== null) {
+            const { gl } = gpu;
+            gpu.calloutCache.dispose();
+            if (gpu.orbVao) gl.deleteVertexArray?.(gpu.orbVao);
+            if (gpu.lineVao) gl.deleteVertexArray?.(gpu.lineVao);
+            if (gpu.calloutVao) gl.deleteVertexArray?.(gpu.calloutVao);
+            if (gpu.orbQuadBuf) gl.deleteBuffer?.(gpu.orbQuadBuf);
+            if (gpu.orbInstanceBuf) gl.deleteBuffer?.(gpu.orbInstanceBuf);
+            if (gpu.lineBuf) gl.deleteBuffer?.(gpu.lineBuf);
+            if (gpu.calloutQuadBuf) gl.deleteBuffer?.(gpu.calloutQuadBuf);
+            gl.deleteProgram?.(gpu.orbProgram);
+            gl.deleteProgram?.(gpu.lineProgram);
+            gl.deleteProgram?.(gpu.calloutProgram);
+            gpu = null;
+        }
     }
 
     return {
