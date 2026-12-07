@@ -48,7 +48,7 @@ function writeStoredLayout(layout) {
 }
 
 /**
- * {§xr-launch-shell} {§xr-spatial-audio} {§xr-constellation-renderer} {§xr-controller-input}
+ * {§xr-launch-shell} {§xr-spatial-audio} {§xr-constellation-renderer} {§xr-world-callouts} {§xr-controller-input}
  * Boot the minimalist OTM 2D airlock, stream the `GET /notifications` Watch Plane when enabled,
  * and bind `topology.js`, `audio.js`, `xr-input.js`, and `xr-renderer.js` without leaking OTM into `xr/engine/`.
  * @param {{
@@ -59,6 +59,10 @@ function writeStoredLayout(layout) {
  *   readonly calloutMs?: number,
  *   readonly createAudioContext?: () => AudioContextLike | null,
  *   readonly createGlContext?: () => WebGL2RenderingContext | null,
+ *   readonly createCalloutSurface?: (
+ *     widthPx: number,
+ *     heightPx: number,
+ *   ) => import("./engine/xr-callouts.js").CalloutCanvasSurface | null,
  *   readonly createXrLayer?: (
  *     session: import("./engine/xr-renderer.js").XrRenderSessionLike,
  *     gl: WebGL2RenderingContext,
@@ -124,8 +128,10 @@ export async function bootLaunchShell(env) {
         xr: env.xr ?? null,
         audio,
         controllerInput,
+        calloutMs,
         getWorldFrame: (nowMs) => topology.project(latestWatchState, nowMs),
         ...(env.createGlContext ? { createGlContext: env.createGlContext } : {}),
+        ...(env.createCalloutSurface ? { createCalloutSurface: env.createCalloutSurface } : {}),
         ...(env.createXrLayer ? { createXrLayer: env.createXrLayer } : {}),
         onSessionModeChange: (activeMode) => {
             the("xr-session", activeMode ? "active" : "idle");

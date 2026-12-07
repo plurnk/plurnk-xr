@@ -29,7 +29,7 @@ flowchart LR
         Store["xr/engine/watch-store.js<br/>WatchState + SalienceCue[]"]
         Topo["xr/engine/topology.js + palette.js<br/>OKLCH Hues & Cylindrical (x, y, z)"]
         Audio["xr/engine/audio.js<br/>Web Audio HRTF PannerNode (x, y, z)"]
-        Visuals["xr/engine/constellation-math.js + xr-renderer.js<br/>Direct WebXR · WebGL2 Instanced SDF Orbs & Tethers"]
+        Visuals["xr/engine/constellation-math.js + xr-callouts.js + xr-renderer.js<br/>Direct WebXR · WebGL2 Instanced SDF Orbs, Tethers & Callout Quads"]
         Input["xr/engine/xr-input.js<br/>tracked-pointer Grab + X/Y Quick Toggles"]
         Shell -->|"DaemonNotificationEnvelope"| Store
         Store -->|"level state + edge cues"| Topo
@@ -51,7 +51,7 @@ flowchart LR
 | Credential issuance, verification, sign-in posture | Daemon credential authority | Respect loopback, BFF `HttpOnly` cookie, and same-origin OIDC Bearer (`plurnk_oidc_grant`) postures on `/xr` and `GET /notifications`; never mint credentials or host a second login flow. |
 | Prompts, code review, gate decisions, URL navigation | Foreground 2D clients (`plurnk-web`, `plurnk` Term, IDEs) | Open no links and mutate no prompts or gates in XR; surface canonical `<workspace>#<session>` addresses so operators act directly in their 2D window. |
 | 2D airlock, capability posture & SSE transport | `on_the_money` (`xr/`, 5-S CSS, `on_the_money/live` `sse()`) | Centered 3D-glasses Plurnk mascot, independent `[Enter VR]` / `[Enter AR]` launch buttons, preference persistence, and authenticated SSE intake. |
-| Synesthetic constellation, audio, shaders & controller input | `xr/engine/` (`palette.js`, `watch-store.js`, `topology.js`, `audio.js`, `constellation-math.js`, `xr-input.js`, `xr-renderer.js`) | Pure DOM-free, OTM-free JS computing one shared `(x, y, z)` + OKLCH + timbre model consumed identically by HRTF `PannerNode`s and instanced WebGL2 SDF shaders. |
+| Synesthetic constellation, audio, shaders & controller input | `xr/engine/` (`palette.js`, `watch-store.js`, `topology.js`, `audio.js`, `constellation-math.js`, `xr-callouts.js`, `xr-input.js`, `xr-renderer.js`) | Pure DOM-free, OTM-free JS computing one shared `(x, y, z)` + OKLCH + timbre model consumed identically by HRTF `PannerNode`s, instanced WebGL2 SDF shaders, and `OffscreenCanvas` world-space callout quads. |
 | Asset compilation and packaging | `otm-build` (`esbuild`) and `dist/` asset inventory | Bundle local OTM + engine modules into pre-compressed `dist/` assets with `@plurnk/plurnk-meta` as the sole runtime npm dependency. |
 
 ## Core invariants

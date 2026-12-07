@@ -156,6 +156,9 @@ export function createConstellationAnimator() {
      *   sessionId: number | null,
      *   tetherTo: string | null,
      *   lifecycle: string,
+     *   anchorX: number,
+     *   anchorY: number,
+     *   anchorZ: number,
      *   x: number,
      *   y: number,
      *   z: number,
@@ -243,6 +246,9 @@ export function createConstellationAnimator() {
                     sessionId: node.sessionId,
                     tetherTo: node.tetherTo,
                     lifecycle: node.lifecycle,
+                    anchorX: node.position.x,
+                    anchorY: node.position.y,
+                    anchorZ: node.position.z,
                     x: targetX,
                     y: targetY,
                     z: targetZ,
@@ -260,6 +266,9 @@ export function createConstellationAnimator() {
                 existing.tetherTo = node.tetherTo;
                 existing.lifecycle = node.lifecycle;
                 existing.rgb = node.swatch.rgb;
+                existing.anchorX += (node.position.x - existing.anchorX) * posAlpha;
+                existing.anchorY += (node.position.y - existing.anchorY) * posAlpha;
+                existing.anchorZ += (node.position.z - existing.anchorZ) * posAlpha;
                 existing.x += (targetX - existing.x) * posAlpha;
                 existing.y += (targetY - existing.y) * posAlpha;
                 existing.z += (targetZ - existing.z) * posAlpha;
@@ -389,6 +398,9 @@ export function createConstellationAnimator() {
             orbData: orbBuffer.subarray(0, visibleEntries.length * ORB_INSTANCE_FLOATS),
             lineVertexCount,
             lineData: lineBuffer.subarray(0, lineVertexCount * LINE_VERTEX_FLOATS),
+            nodeAnchors: /** @type {ReadonlyMap<string, { readonly kind: ConstellationNode["kind"], readonly anchorX: number, readonly anchorY: number, readonly anchorZ: number }>} */ (
+                tracked
+            ),
         };
     }
 
